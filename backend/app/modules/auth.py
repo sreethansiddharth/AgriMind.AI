@@ -1,5 +1,6 @@
 """Registration, verification, login, sessions, password reset, MFA and Google sign-in."""
 import io
+import logging
 import re
 import uuid
 from datetime import timedelta
@@ -37,6 +38,8 @@ from app.models import (
 )
 from app.modules.notifications import default_prefs, notify
 from app.providers.messaging import send_email, send_sms, sms_enabled
+
+log = logging.getLogger("agrimind.auth")
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -173,6 +176,55 @@ def me_payload(db, user: User, session: Session | None = None) -> dict:
     }
 
 
+def device_label(user_agent: str | None) -> str:
+    """A short, human-readable browser/device name such as "Chrome on Windows"."""
+    ua = user_agent or ""
+    if not ua.strip():
+        return "Unknown device"
+    if "Edg/" in ua or "EdgA/" in ua or "EdgiOS/" in ua:
+        browser = "Edge"
+    elif "OPR/" in ua or "Opera" in ua:
+        browser = "Opera"
+    elif "Firefox/" in ua or "FxiOS/" in ua:
+        browser = "Firefox"
+    elif "Chrome/" in ua or "CriOS/" in ua:
+        browser = "Chrome"
+    elif "Safari/" in ua:
+        browser = "Safari"
+    else:
+        browser = None
+    if "iPhone" in ua:
+        system = "iPhone"
+    elif "iPad" in ua:
+        system = "iPad"
+    elif "Android" in ua:
+        system = "Android"
+    elif "Windows" in ua:
+        system = "Windows"
+    elif "Mac OS X" in ua or "Macintosh" in ua:
+        system = "Mac"
+    elif "CrOS" in ua:
+        system = "ChromeOS"
+    elif "Linux" in ua or "X11" in ua:
+        system = "Linux"
+    else:
+        system = None
+    if not browser and not system:
+        return "Unknown device"
+    return f"{browser or 'Browser'} on {system}" if system else browser
+
+
+def _alert_new_device(db, user: User, label: str) -> None:
+    """Tell the user when their account signs in from a browser or device it has not used before."""
+    try:
+        with db.begin_nested():
+            notify(db, user.id, "security", "New sign-in to your account",
+                   f"Your account was just signed in from {label}. If this was not you, sign out everywhere and change your password.",
+                   link="/account?tab=security", email=True)
+    except Exception:
+        log.warning("New-device alert could not be sent for user %s", user.id)
+
+
 def start_session(db, user: User, request: Request, response: Response, method: str, mfa_verified: bool) -> dict:
     now = utcnow()
     s = get_settings()
@@ -181,8 +233,12 @@ def start_session(db, user: User, request: Request, response: Response, method: 
         user_agent=(request.headers.get("user-agent") or "")[:300], ip_address=client_ip(request),
         auth_method=method, mfa_verified_at=now if mfa_verified else None, reauth_at=now,
     )
+    label = device_label(session.user_agent)
+    earlier = db.scalars(select(Session.user_agent).where(Session.user_id == user.id).distinct()).all()
     db.add(session)
     db.flush()
+    if earlier and label not in {device_label(ua) for ua in earlier}:
+        _alert_new_device(db, user, label)
     refresh = _new_refresh(db, session)
     access, ttl = create_access_token(user.id, session.id)
     user.last_login_at = now
