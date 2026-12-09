@@ -1,7 +1,7 @@
 from app.core import database
 from app.core.database import utcnow
 from app.models import ExpertProfile, Organisation, OrganisationMember, Seller, User, UserRole
-from tests.conftest import PASSWORD, admin_with_mfa, enable_mfa, fresh_code, make_user
+from tests.conftest import PASSWORD, admin_with_mfa, enable_mfa, fresh_code, leaf_image, make_user
 
 SETUP_CODE = "mfa_setup_required"
 PRODUCT = {"title": "Hybrid maize seed", "category": "seeds", "description": "Certified seed", "unit": "4 kg bag", "price_paise": 120000, "stock": 10}
@@ -113,3 +113,44 @@ def test_setup_endpoints_reachable_when_required():
     r = expert.post("/api/v1/auth/mfa/enable", json={"code": fresh_code(totp)})
     assert r.status_code == 200, r.text
     assert expert.get("/api/v1/expert-cases").status_code == 200
+
+
+def test_approved_seller_without_mfa_refused_on_every_seller_route():
+    seller = _seller("seller@example.com", "approved")
+    for r in (seller.get("/api/v1/shop/seller/orders"), seller.get("/api/v1/shop/seller/products"),
+              seller.post("/api/v1/shop/seller/orders/00000000-0000-0000-0000-000000000000/status", json={"status": "accepted"})):
+        assert r.status_code == 403 and r.json()["error"]["code"] == SETUP_CODE
+    # the seller's own application page and buying stay open
+    assert seller.get("/api/v1/shop/seller").status_code == 200
+    enable_mfa(seller)
+    assert seller.get("/api/v1/shop/seller/orders").status_code == 200
+    assert seller.get("/api/v1/shop/seller/products").status_code == 200
+
+
+def test_suspended_seller_is_not_gated_by_mfa():
+    seller = _seller("suspended@example.com", "suspended")
+    assert seller.get("/api/v1/shop/seller/orders").status_code == 200
+    assert seller.get("/api/v1/shop/seller/products").status_code == 200
+
+
+def test_expert_without_mfa_refused_on_assigned_case_but_farmer_unaffected():
+    from tests.conftest import create_farm
+    farmer = make_user("farmer@example.com")
+    expert = _grant_expert("expert@example.com")
+    db = database.SessionLocal()
+    try:
+        expert_id = db.query(User).filter(User.email == "expert@example.com").one().id
+    finally:
+        db.close()
+    farm = create_farm(farmer)
+    case = farmer.post("/api/v1/disease-cases", json={"farm_id": farm["id"], "crop_code": "tomato", "affected_part": "leaf",
+                                                      "symptoms": "Yellow patches on lower leaves"}).json()
+    assert farmer.post(f"/api/v1/disease-cases/{case['id']}/attachments",
+                       files=[("files", ("leaf.jpg", leaf_image(), "image/jpeg"))]).status_code in (200, 201)
+    r = farmer.post(f"/api/v1/disease-cases/{case['id']}/request-review", json={"expert_user_id": str(expert_id), "note": "Please look"})
+    assert r.status_code == 200, r.text
+    r = expert.get(f"/api/v1/disease-cases/{case['id']}")
+    assert r.status_code == 403 and r.json()["error"]["code"] == SETUP_CODE
+    assert farmer.get(f"/api/v1/disease-cases/{case['id']}").status_code == 200
+    enable_mfa(expert)
+    assert expert.get(f"/api/v1/disease-cases/{case['id']}").status_code == 200

@@ -87,7 +87,7 @@ def _own_seller(db, user_id, approved: bool = True) -> Seller:
     if approved and s.status != "approved":
         raise AppError(403, "seller_not_approved", "Your seller account is not approved yet." if s.status == "pending"
                        else "Your seller account cannot sell at the moment.")
-    if approved:
+    if s.status == "approved":  # every route of an approved seller, including the read-only ones, needs 2-step verification
         require_mfa_set_up(db.get(User, user_id))
     return s
 
