@@ -16,7 +16,7 @@ from app.models import (
 )
 from app.models import Field as FieldModel
 from app.modules.auth import POLICY_VERSION, me_payload, record_consent, revoke_user_sessions
-from app.modules.notifications import CATEGORIES, MANDATORY, notify
+from app.modules.notifications import CATEGORIES, DEFAULT_PUSH, MANDATORY, notify
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -70,7 +70,8 @@ def update_prefs(body: PrefsIn, ctx: AuthContext = Depends(get_auth), db: DbSess
     for cat, channels in body.prefs.items():
         if cat in CATEGORIES:
             clean[cat] = {"in_app": True if cat in MANDATORY else bool(channels.get("in_app", True)),
-                          "email": True if cat in MANDATORY else bool(channels.get("email", False))}
+                          "email": True if cat in MANDATORY else bool(channels.get("email", False)),
+                          "push": True if cat in MANDATORY else bool(channels.get("push", cat in DEFAULT_PUSH))}
     profile.notification_prefs = {**(profile.notification_prefs or {}), **clean}
     db.commit()
     return me_payload(db, ctx.user, ctx.session)

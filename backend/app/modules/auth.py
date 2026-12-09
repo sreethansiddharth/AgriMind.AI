@@ -221,7 +221,8 @@ def _alert_new_device(db, user: User, label: str) -> None:
         with db.begin_nested():
             notify(db, user.id, "security", "New sign-in to your account",
                    f"Your account was just signed in from {label}. If this was not you, sign out everywhere and change your password.",
-                   link="/account?tab=security", email=True)
+                   link="/account?tab=security", email=True,
+                   push_title="New sign-in to your account", push_body="Open AgriMind to review it.")
     except Exception as exc:
         log.warning("New-device alert could not be sent for user %s (%s)", user.id, type(exc).__name__)
 
