@@ -135,7 +135,7 @@ Run `pytest tests/test_production_guard.py tests/test_auth.py -q`. Expected: PAS
 
 - [ ] **Step 2: Run and watch them fail.** `pytest tests/test_mfa_replay.py -q`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** the helper, the column (the development database gets it from `add_missing_columns`; mention the migration in the README for production), and the five call sites. Update the existing `admin_with_mfa` helper and every other test that calls `.totp.now()` (4 places) to use `fresh_code`.
+- [ ] **Step 3: Implement** the helper, the column (the development database gets it from `add_missing_columns`; mention the migration in the README for production), and the five call sites. Update the existing `admin_with_mfa` helper in `conftest.py` (the only place that uses `.totp.now()`) to use `fresh_code`. `test_access_control.py` calls `pyotp.TOTP(secret).now()` once per account to enable 2-step verification; that stays valid.
 
 - [ ] **Step 4: Run** `pytest tests/test_mfa_replay.py tests/test_auth.py tests/test_access_control.py -q`. Expected: PASS.
 
@@ -171,17 +171,17 @@ Run `pytest tests/test_production_guard.py tests/test_auth.py -q`. Expected: PAS
 
 **Interfaces:**
 - Consumes: `User.mfa_enabled_at`, `User.platform_roles`, `Seller.status`, `OrganisationMember.role`.
-- Produces: `PRIVILEGED_ORG_ROLES = {"org_admin", "fpo_admin"}` (my call: both admin roles in the code). `deps.require_mfa_set_up(user: User) -> None` raising `AppError(403, "mfa_setup_required", "Set up 2-step verification to use this part of AgriMind.")` when `user.mfa_enabled_at` is empty. It is called from: `experts._require_expert(ctx)`; `shop._own_seller` when `approved=True`; `deps.get_org_for` when the member's role is in `PRIVILEGED_ORG_ROLES`. `me_payload["mfa_required"]` becomes true for platform admins, support agents, users with the `expert` role, approved sellers, and active org admins. In `conftest.py`: `enable_mfa(api) -> pyotp.TOTP` which sets up and enables 2-step verification for a signed-in test user and returns the generator.
+- Produces: `PRIVILEGED_ORG_ROLES = {"org_admin", "fpo_admin"}` (my call: both admin roles in the code). `deps.require_mfa_set_up(user: User) -> None` raising `AppError(403, "mfa_setup_required", "Set up 2-step verification to use this part of AgriMind.")` when `user.mfa_enabled_at` is empty. It is called from: `experts._require_expert(ctx)`; the expert branch of `crop_health.case_access` (before it returns `"expert"`); and `shop._own_seller` when `approved=True` (look the user up with `db.get(User, user_id)`). **Organisations are left as they are:** their mutating admin routes already refuse sessions without 2-step verification through `organisations._require_mfa` (error code `mfa_required`, covered by an existing test), so do not add a check to `deps.get_org_for`. `me_payload["mfa_required"]` becomes true for platform admins, support agents, users with the `expert` role, approved sellers, and active org admins. In `conftest.py`: `enable_mfa(api) -> pyotp.TOTP` which sets up and enables 2-step verification for a signed-in test user and returns the generator.
 
 - [ ] **Step 1: Write the failing tests**
 
-`test_expert_without_mfa_is_refused_with_setup_code`, `test_expert_with_mfa_works`, `test_approved_seller_without_mfa_refused_for_seller_tools_but_can_still_buy`, `test_org_admin_without_mfa_refused_member_without_is_fine`, `test_plain_farmer_never_asked`, `test_me_reports_mfa_required_per_role`, `test_setup_endpoints_reachable_when_required` (an expert with no MFA can call `/auth/mfa/setup` after re-auth and `/auth/mfa/enable`, then is allowed in).
+`test_expert_without_mfa_is_refused_with_setup_code`, `test_expert_with_mfa_works`, `test_approved_seller_without_mfa_refused_for_seller_tools_but_can_still_buy`, `test_org_admin_mfa_flag_covers_fpo_admin` (`me.mfa_required` is true for an active `fpo_admin`; an organisation member who is not an admin is never flagged), `test_plain_farmer_never_asked`, `test_me_reports_mfa_required_per_role`, `test_setup_endpoints_reachable_when_required` (an expert with no MFA can call `/auth/mfa/setup` after re-auth and `/auth/mfa/enable`, then is allowed in).
 
 - [ ] **Step 2: Run and watch them fail.** Expected: FAIL.
 
 - [ ] **Step 3: Implement** the helper, the three call sites and the `me_payload` change.
 
-- [ ] **Step 4: Fix the existing tests** that now hit the rule (expert tests in `test_crop_health.py`, `test_plant_doctor_ai.py`, `test_world_and_removal.py`; seller tests in `test_shop.py`; organisation tests in `test_access_control.py` and any other): call `enable_mfa(api)` after the role is granted. Do not weaken the rule to make them pass.
+- [ ] **Step 4: Fix the existing tests** that now hit the rule (expert tests in `test_crop_health.py`, `test_plant_doctor_ai.py`, `test_world_and_removal.py`; seller tests in `test_shop.py`; the organisation test in `test_access_control.py` should need no change): call `enable_mfa(api)` after the role is granted. Do not weaken the rule to make them pass.
 
 - [ ] **Step 5: Run** `pytest tests/test_mfa_policy.py tests/test_crop_health.py tests/test_plant_doctor_ai.py tests/test_world_and_removal.py tests/test_shop.py tests/test_access_control.py -q`. Expected: PASS.
 
