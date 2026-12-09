@@ -13,6 +13,7 @@ from app.core.audit import audit
 from app.core.database import get_db
 from app.core.deps import AuthContext, get_auth, get_org_for, require_verified
 from app.core.errors import AppError, bad_request, not_found
+from app.core.permissions import PRIVILEGED_ORG_ROLES
 from app.models import (
     AuditLog, CropCatalog, CropCycle, DiseaseCase, Farm, Organisation, OrganisationMember, Task, User, UserProfile,
 )
@@ -173,8 +174,9 @@ def remove_org_member(org_id: uuid.UUID, member_id: uuid.UUID, request: Request,
 @router.get("/{org_id}/dashboard")
 def org_dashboard(org_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     """Aggregate view across farms whose owners linked them to this organisation."""
-    org, _ = get_org_for(db, ctx.user, org_id, "organisation.reports")
-    _require_mfa(ctx)
+    org, member = get_org_for(db, ctx.user, org_id, "organisation.reports")
+    if member.role in PRIVILEGED_ORG_ROLES:  # field officers are not required to use 2-step verification
+        _require_mfa(ctx)
     farms = list(db.scalars(select(Farm).where(Farm.organisation_id == org.id, Farm.deleted_at.is_(None))))
     farm_ids = [f.id for f in farms]
     out = {"organisation": org_out(org), "farms": len(farms), "members_active": db.scalar(select(func.count()).select_from(OrganisationMember)

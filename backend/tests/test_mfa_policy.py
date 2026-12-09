@@ -192,6 +192,8 @@ def test_org_admin_without_mfa_cannot_read_linked_farm_or_dashboard_and_with_mfa
     assert admin.get(f"/api/v1/organisations/{org_id}").status_code == 200
     # an ordinary (non-privileged) member is unaffected
     assert officer.get(f"/api/v1/farms/{farm_id}").status_code == 200
+    # a field officer needs no 2-step verification, so the organisation dashboard stays open to them
+    assert officer.get(f"/api/v1/organisations/{org_id}/dashboard").status_code == 200
     enable_mfa(admin)
     assert admin.get(f"/api/v1/farms/{farm_id}").status_code == 200
     assert admin.get(f"/api/v1/organisations/{org_id}/dashboard").status_code == 200
