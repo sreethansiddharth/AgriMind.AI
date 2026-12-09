@@ -1,7 +1,7 @@
 import pytest
 
 from app.core import database
-from app.models import DevOutbox, Notification
+from app.models import DevOutbox, Notification, Session, User
 from app.modules.auth import device_label
 from tests.conftest import PASSWORD, Api, make_user
 
@@ -39,9 +39,30 @@ def _first(email, ua):
     assert r.status_code == 200, r.text
 
 
+def _user_notes(email):
+    db = database.SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == email).one()
+        return db.query(Notification).filter(Notification.user_id == user.id, Notification.title == TITLE).all()
+    finally:
+        db.close()
+
+
 def test_first_sign_in_gives_no_alert():
-    make_user("first@example.com")
-    assert _alerts("first@example.com") == ([], [])
+    email = "first@example.com"
+    make_user(email)  # registers, verifies and signs in once
+    db = database.SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == email).one()
+        assert db.query(Session).filter(Session.user_id == user.id).count() == 1
+    finally:
+        db.close()
+    assert _user_notes(email) == []
+    db = database.SessionLocal()
+    try:
+        assert db.query(DevOutbox).filter(DevOutbox.recipient == email, DevOutbox.subject.like("%sign-in%")).count() == 0
+    finally:
+        db.close()
 
 
 def test_same_browser_again_gives_no_alert():
@@ -81,6 +102,7 @@ def test_email_failure_does_not_break_sign_in(monkeypatch):
     monkeypatch.setattr(notifications, "send_email", boom)
     api = _sign_in("fail@example.com", FIREFOX_LINUX)
     assert api.get("/api/v1/auth/me").status_code == 200
+    assert _user_notes("fail@example.com") == []  # no half-written alert left behind
 
 
 @pytest.mark.parametrize("ua,expected", [
