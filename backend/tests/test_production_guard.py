@@ -89,3 +89,16 @@ def test_docs_off_in_production_on_in_development():
     assert docs_urls(prod()) == (None, None)
     dev = Settings(_env_file=None, env="development")
     assert docs_urls(dev) == (f"{dev.api_prefix}/docs", f"{dev.api_prefix}/openapi.json")
+
+
+def test_error_text_never_contains_setting_values():
+    # pydantic appends input_value={...} to validator errors unless hidden; no raw value may reach the message.
+    secret = "SHORT-LEAKMARK-001"  # 18 chars: short and not the default
+    admin = "Leak-Admin-Marker-Pw-7"
+    webhook = "leak-webhook-marker-9"
+    with pytest.raises(ValueError) as exc:
+        Settings(_env_file=None, env="production", secret_key=secret, bootstrap_admin_password=admin, cookie_secure=False, payment_webhook_secret=webhook, email_provider="dev_outbox")
+    message = str(exc.value) + repr(exc.value)
+    for value in (secret, admin, webhook, "LEAKMARK", "Marker"):
+        assert value not in message
+    assert "input_value" not in message

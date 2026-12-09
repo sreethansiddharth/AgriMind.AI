@@ -16,7 +16,9 @@ _DEFAULT_WEBHOOK_SECRET = "dev-webhook-secret"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGRIMIND_", env_file=BACKEND_DIR / ".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGRIMIND_", env_file=BACKEND_DIR / ".env", extra="ignore",
+        hide_input_in_errors=True,  # validator errors must never echo setting values (secrets)
+    )
 
     env: str = "development"  # development | test | production
     app_name: str = "AgriMind AI"
