@@ -14,6 +14,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 _DEFAULT_SECRET_KEY = "dev-insecure-secret-change-me-0123456789abcdef"
 _DEFAULT_ADMIN_PASSWORD = "ChangeMe!Admin2026"
 _DEFAULT_WEBHOOK_SECRET = "dev-webhook-secret"
+_DEFAULT_VAPID_SUBJECT = "mailto:admin@agrimind.local"
 
 
 class Settings(BaseSettings):
@@ -55,6 +56,10 @@ class Settings(BaseSettings):
 
     # Providers (adapters can be swapped without touching business logic)
     email_provider: str = "dev_outbox"  # dev_outbox | smtp
+    # Web Push (phone/desktop notifications). Generate keys with: python -m app.providers.push
+    vapid_public_key: str | None = None
+    vapid_private_key: str | None = None
+    vapid_subject: str = "mailto:admin@agrimind.local"
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_user: str | None = None
@@ -140,6 +145,8 @@ class Settings(BaseSettings):
             problems.append("payment_webhook_secret (must not be the built-in default)")
         if self.email_provider == "dev_outbox":
             problems.append("email_provider (must not be dev_outbox)")
+        if self.vapid_public_key and self.vapid_private_key and self.vapid_subject == _DEFAULT_VAPID_SUBJECT:
+            problems.append("vapid_subject (must be a real contact when push is on, not the built-in placeholder)")
         if problems:
             raise ValueError("Unsafe production settings: " + "; ".join(problems))
         return self
