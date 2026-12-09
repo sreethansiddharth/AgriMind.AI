@@ -131,6 +131,17 @@ def fresh_code(totp) -> str:
     return totp.at(time.time() + security.CLOCK_OFFSET)
 
 
+def enable_mfa(api: Api):
+    """Set up and enable 2-step verification for the signed-in test user; returns the authenticator generator.
+    Enabling needs a recent password confirmation, which a fresh sign-in gives. Any later code needs fresh_code()."""
+    secret = api.post("/api/v1/auth/mfa/setup").json()["secret"]
+    totp = pyotp.TOTP(secret)
+    r = api.post("/api/v1/auth/mfa/enable", json={"code": fresh_code(totp)})
+    assert r.status_code == 200, r.text
+    api.totp = totp
+    return totp
+
+
 def admin_with_mfa() -> Api:
     api = Api()
     assert api.post("/api/v1/auth/login", json={"identifier": "admin@test.local", "password": "Admin-Pass-Long-2026"}).status_code == 200

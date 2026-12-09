@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session as DbSession
 from app.core import events
 from app.core.audit import audit
 from app.core.database import get_db, utcnow
-from app.core.deps import AuthContext, accessible_farm_ids, farm_permissions, get_auth, require_verified
+from app.core.deps import AuthContext, accessible_farm_ids, farm_permissions, get_auth, require_mfa_set_up, require_verified
 from app.core.errors import AppError, bad_request, forbidden, not_found
 from app.models import CaseMessage, CropScan, DiseaseCase, ExpertAssessment, ExpertAssignment, ExpertProfile, Farm, ModelFeedback, User
 from app.modules.crop_health import ACTIVE_ASSIGNMENT, case_detail, case_summary, get_case_for
@@ -165,6 +165,7 @@ def set_availability(body: AvailabilityIn, ctx: AuthContext = Depends(get_auth),
 def _require_expert(ctx: AuthContext):
     if not ctx.has("case.expert_review"):
         raise forbidden("Only verified experts can do this")
+    require_mfa_set_up(ctx.user)
 
 
 @router.get("/expert-cases")

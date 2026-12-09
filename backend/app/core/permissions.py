@@ -42,7 +42,7 @@ PLATFORM_ROLE_PERMISSIONS: dict[str, set[str]] = {
 }
 
 PRIVILEGED_PLATFORM_ROLES = {"platform_admin", "support_agent"}
-PRIVILEGED_ORG_ROLES = {"org_admin"}
+PRIVILEGED_ORG_ROLES = {"org_admin", "fpo_admin"}
 
 FARM_ROLES = set(FARM_ROLE_PERMISSIONS)
 ORG_ROLES = set(ORG_ROLE_PERMISSIONS)

@@ -21,7 +21,7 @@ from app.core import events, jobs
 from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.database import get_db, utcnow
-from app.core.deps import AuthContext, accessible_farm_ids, farm_permissions, get_auth, get_farm_for, require_verified
+from app.core.deps import AuthContext, accessible_farm_ids, farm_permissions, get_auth, get_farm_for, require_mfa_set_up, require_verified
 from app.core.errors import AppError, bad_request, not_found
 from app.models import (
     CaseAttachment, CaseMessage, CropCatalog, CropCycle, CropScan, DiseaseCase, ExpertAssessment, ExpertAssignment,
@@ -66,6 +66,7 @@ def case_access(db, ctx: AuthContext, case: DiseaseCase) -> tuple[str, set[str]]
         a = db.scalar(select(ExpertAssignment).where(ExpertAssignment.case_id == case.id, ExpertAssignment.expert_user_id == ctx.user.id,
                                                      ExpertAssignment.status.in_(["pending", "accepted", "completed", "referred"])))
         if a:
+            require_mfa_set_up(ctx.user)
             return "expert", perms
     if ctx.has("platform.case_oversight") and ctx.session.mfa_verified_at:
         return "admin", perms

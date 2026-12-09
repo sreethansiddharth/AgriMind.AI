@@ -4,7 +4,7 @@ import pytest
 from app.core import database
 from app.core.database import utcnow
 from app.models import ExpertProfile, UserRole, User
-from tests.conftest import create_farm, leaf_image, make_user
+from tests.conftest import create_farm, enable_mfa, leaf_image, make_user
 
 
 def _make_expert(email: str):
@@ -20,6 +20,7 @@ def _make_expert(email: str):
     # Re-login so the session reflects the role
     from tests.conftest import PASSWORD
     api.post("/api/v1/auth/login", json={"identifier": email, "password": PASSWORD})
+    enable_mfa(api)  # experts must have 2-step verification
     return api, uid
 
 

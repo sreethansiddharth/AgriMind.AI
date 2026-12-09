@@ -23,6 +23,12 @@ REFRESH_COOKIE = "am_refresh"
 CSRF_COOKIE = "am_csrf"
 
 
+def require_mfa_set_up(user: User) -> None:
+    """Experts, approved sellers and similar roles must have 2-step verification before using their tools."""
+    if not user.mfa_enabled_at:
+        raise AppError(403, "mfa_setup_required", "Set up 2-step verification to use this part of AgriMind.")
+
+
 @dataclass
 class AuthContext:
     user: User

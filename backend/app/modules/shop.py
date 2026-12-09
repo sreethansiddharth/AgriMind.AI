@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from app.core.audit import audit
 from app.core.database import get_db
-from app.core.deps import AuthContext, get_auth, require_platform, require_verified
+from app.core.deps import AuthContext, get_auth, require_mfa_set_up, require_platform, require_verified
 from app.core.errors import AppError, bad_request, not_found
 from app.core.ratelimit import limiter
 from app.models import Product, ProductReport, ProductReview, Seller, ShopOrder, ShopOrderItem, User
@@ -87,6 +87,8 @@ def _own_seller(db, user_id, approved: bool = True) -> Seller:
     if approved and s.status != "approved":
         raise AppError(403, "seller_not_approved", "Your seller account is not approved yet." if s.status == "pending"
                        else "Your seller account cannot sell at the moment.")
+    if approved:
+        require_mfa_set_up(db.get(User, user_id))
     return s
 
 

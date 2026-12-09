@@ -34,7 +34,7 @@ from app.core.security import (
 )
 from app.models import (
     AuthIdentity, Consent, OneTimeToken, Organisation, OrganisationMember, RecoveryCode, RefreshToken,
-    Session, User, UserProfile,
+    Seller, Session, User, UserProfile,
 )
 from app.modules.notifications import default_prefs, notify
 from app.providers.messaging import send_email, send_sms, sms_enabled
@@ -158,7 +158,8 @@ def me_payload(db, user: User, session: Session | None = None) -> dict:
         "status": user.status,
         "has_password": bool(user.password_hash),
         "mfa_enabled": bool(user.mfa_enabled_at),
-        "mfa_required": bool(user.platform_roles & PRIVILEGED_PLATFORM_ROLES)
+        "mfa_required": bool(user.platform_roles & (PRIVILEGED_PLATFORM_ROLES | {"expert"}))
+                        or bool(db.scalar(select(Seller.id).where(Seller.user_id == user.id, Seller.status == "approved")))
                         or any(m.role in PRIVILEGED_ORG_ROLES and m.status == "active" for _, m in orgs),
         "platform_roles": sorted(user.platform_roles),
         "profile": {

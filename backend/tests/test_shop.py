@@ -1,6 +1,6 @@
 import uuid
 
-from tests.conftest import Api, admin_with_mfa, leaf_image, make_user
+from tests.conftest import Api, admin_with_mfa, enable_mfa, leaf_image, make_user
 
 SELLER = {"business_name": "Kisan Seeds", "phone": "+91 98765 43210", "address": "12 Market Road, Hadapsar", "state": "Maharashtra", "district": "Pune"}
 PRODUCT = {"title": "Hybrid maize seed", "category": "seeds", "description": "Certified seed", "unit": "4 kg bag", "price_paise": 120000, "stock": 10}
@@ -13,6 +13,7 @@ def approved_seller(admin, email="seller@example.com", **kw):
     assert s["status"] == "pending"
     r = admin.post(f"/api/v1/admin/shop/sellers/{s['id']}", json={"status": "approved", "reason": "Licence checked"})
     assert r.status_code == 200, r.text
+    enable_mfa(seller)  # an approved seller must have 2-step verification
     return seller, s["id"]
 
 
@@ -43,6 +44,9 @@ def test_only_an_approved_seller_can_list_and_buyers_see_only_those():
     assert seller.post("/api/v1/shop/seller/products", json=PRODUCT).json()["error"]["code"] == "seller_not_approved"
     assert make_user("nosy@example.com").post(f"/api/v1/admin/shop/sellers/{s['id']}", json={"status": "approved", "reason": "self"}).status_code == 403
     admin.post(f"/api/v1/admin/shop/sellers/{s['id']}", json={"status": "approved", "reason": "Checked"})
+    # an approved seller still needs 2-step verification for the seller tools
+    assert seller.post("/api/v1/shop/seller/products", json=PRODUCT).json()["error"]["code"] == "mfa_setup_required"
+    enable_mfa(seller)
     p = listing(seller)
     buyer = make_user("buyer@example.com")
     assert [x["id"] for x in buyer.get("/api/v1/shop/products").json()["items"]] == [p["id"]]
