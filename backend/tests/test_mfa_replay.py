@@ -57,3 +57,74 @@ def test_recovery_codes_unaffected():
     other = Api()
     r = other.post(f"{BASE}/login", json={"identifier": "recovery@example.com", "password": PASSWORD}).json()
     assert other.post(f"{BASE}/mfa/verify", json={"mfa_token": r["mfa_token"], "recovery_code": recovery[1]}).status_code == 200
+
+
+def test_concurrent_use_of_same_step_is_refused():
+    """Two sessions both loaded the user before either consumed the step; only the first may succeed."""
+    from app.core import database
+    from app.models import User
+    from app.modules.auth import _consume_step
+    enrolled("race@example.com")
+    a, b = database.SessionLocal(), database.SessionLocal()
+    try:
+        ua = a.query(User).filter(User.email == "race@example.com").one()
+        ub = b.query(User).filter(User.email == "race@example.com").one()
+        nxt = ua.mfa_last_step + 1
+        assert _consume_step(a, ua, nxt) is True
+        a.commit()
+        assert _consume_step(b, ub, nxt) is False
+        assert _consume_step(b, ub, nxt - 1) is False
+    finally:
+        a.close()
+        b.close()
+
+
+def _stored_step(email):
+    from app.core import database
+    from app.models import User
+    db = database.SessionLocal()
+    try:
+        return db.query(User).filter(User.email == email).one().mfa_last_step
+    finally:
+        db.close()
+
+
+def test_wrong_code_leaves_stored_step_unchanged():
+    api, totp, _, _ = enrolled("step@example.com")
+    before = _stored_step("step@example.com")
+    assert before is not None
+    assert api.post(f"{BASE}/mfa/step-up", json={"code": "000000"}).status_code == 400
+    assert _stored_step("step@example.com") == before
+
+
+def test_odd_codes_are_clean_refusals():
+    api, _, _, _ = enrolled("odd@example.com")
+    for bad in ["12345é", "１２３４５６", "x" * 25, "", "12 "]:
+        r = api.post(f"{BASE}/mfa/step-up", json={"code": bad})
+        assert r.status_code in (400, 422), (bad, r.status_code)
+    r = Api().post(f"{BASE}/login", json={"identifier": "odd@example.com", "password": PASSWORD}).json()
+    for bad in ["12345é", "１２３４５６", "x" * 25, ""]:
+        client = Api()
+        r = client.post(f"{BASE}/login", json={"identifier": "odd@example.com", "password": PASSWORD}).json()
+        out = client.post(f"{BASE}/mfa/verify", json={"mfa_token": r["mfa_token"], "code": bad})
+        assert out.status_code in (400, 401, 422), (bad, out.status_code)
+    other = make_user("odd2@example.com")
+    other.post(f"{BASE}/mfa/setup")
+    for bad in ["12345é", "x" * 25]:
+        assert other.post(f"{BASE}/mfa/enable", json={"code": bad}).status_code in (400, 422)
+
+
+def test_enable_code_cannot_be_reused_elsewhere_and_disable_replay_refused():
+    api, totp, code, _ = enrolled("dis@example.com")
+    # the enable code is spent: disable with it is refused as a reuse
+    r = api.post(f"{BASE}/mfa/disable", json={"code": code})
+    assert r.status_code in (401, 403)
+    if r.status_code == 401:
+        assert "wait for the next code" in r.json()["error"]["message"].lower()
+    # a new code is accepted by step-up (needed for recent re-auth), and cannot be reused for disable
+    used = fresh_code(totp)
+    assert api.post(f"{BASE}/mfa/step-up", json={"code": used}).status_code == 200
+    r = api.post(f"{BASE}/mfa/disable", json={"code": used})
+    assert r.status_code == 401
+    assert "wait for the next code" in r.json()["error"]["message"].lower()
+    assert api.post(f"{BASE}/mfa/disable", json={"code": fresh_code(totp)}).status_code == 200

@@ -42,7 +42,7 @@ def verify_totp(secret: str, code: str, last_step: int | None) -> int | None:
     floor = -1 if last_step is None else last_step
     matched = None
     for step in (current - 1, current, current + 1):
-        if hmac.compare_digest(totp.at(step * TOTP_STEP_SECONDS), code):
+        if hmac.compare_digest(totp.at(step * TOTP_STEP_SECONDS).encode(), code.encode()):
             matched = step
     return matched if matched is not None and matched > floor else None
 

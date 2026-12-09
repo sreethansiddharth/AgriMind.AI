@@ -493,6 +493,18 @@ def mfa_login(body: MfaLoginIn, request: Request, response: Response, db: DbSess
 REUSED_CODE_MESSAGE = "That code was already used. Wait for the next code in your authenticator app and try again."
 
 
+def _consume_step(db, user: User, step: int) -> bool:
+    """Atomically record the step as used. False if another request already used this step or a later one."""
+    result = db.execute(
+        update(User).where(User.id == user.id, (User.mfa_last_step.is_(None)) | (User.mfa_last_step < step))
+        .values(mfa_last_step=step).execution_options(synchronize_session=False)
+    )
+    if result.rowcount == 0:
+        return False
+    user.mfa_last_step = step
+    return True
+
+
 def _check_second_factor(db, user: User, code: str | None, recovery_code: str | None) -> bool:
     if code and user.mfa_secret:
         secret = crypto.decrypt(user.mfa_secret)
@@ -501,7 +513,8 @@ def _check_second_factor(db, user: User, code: str | None, recovery_code: str | 
             if security.verify_totp(secret, code, None) is not None:
                 raise AppError(401, "invalid_code", REUSED_CODE_MESSAGE)
             return False
-        user.mfa_last_step = step  # committed with the rest of the request
+        if not _consume_step(db, user, step):
+            raise AppError(401, "invalid_code", REUSED_CODE_MESSAGE)
         return True
     if recovery_code:
         normalised = recovery_code.strip().replace("-", "").lower()
@@ -716,7 +729,8 @@ def mfa_enable(body: MfaCodeIn, request: Request, ctx: AuthContext = Depends(get
         if security.verify_totp(secret, body.code, None) is not None:
             raise AppError(401, "invalid_code", REUSED_CODE_MESSAGE)
         raise bad_request("That code is not valid. Check your authenticator app's time is correct.", "invalid_code")
-    ctx.user.mfa_last_step = step
+    if not _consume_step(db, ctx.user, step):
+        raise AppError(401, "invalid_code", REUSED_CODE_MESSAGE)
     ctx.user.mfa_enabled_at = utcnow()
     ctx.session.mfa_verified_at = utcnow()
     db.execute(update(RecoveryCode).where(RecoveryCode.user_id == ctx.user.id, RecoveryCode.used_at.is_(None)).values(used_at=utcnow()))
