@@ -17,7 +17,7 @@ from app.core.permissions import PLATFORM_ROLES
 from app.models import (
     AssistantMessage,
     AuditLog, CropScan, DirectoryReport, DirectoryVerification, DiseaseCase, ExpertProfile, Farm, FarmMember, GuidanceEntry,
-    KnowledgeSource, ModelFeedback, ModelVersion, Organisation, Payment, Plan, PrivacyRequest, Subscription, SupportCentre,
+    KnowledgeSource, ModelFeedback, ModelVersion, Organisation, Payment, Plan, PrivacyRequest, PushSubscription, Subscription, SupportCentre,
     SupportTicket, User, UserProfile, UserRole,
 )
 from app.modules.auth import revoke_user_sessions
@@ -608,6 +608,7 @@ def anonymise_user(db, user: User) -> None:
             db.delete(farm)  # cascades fields, cycles, cases, photos rows, records
     db.query(FarmMember).filter(FarmMember.user_id == user.id).delete()
     db.query(AssistantMessage).filter(AssistantMessage.user_id == user.id).delete()
+    db.query(PushSubscription).filter(PushSubscription.user_id == user.id).delete()
     profile = db.get(UserProfile, user.id)
     if profile:
         profile.display_name, profile.state, profile.district, profile.locality = "Deleted user", None, None, None

@@ -12,7 +12,7 @@ from app.core.deps import AuthContext, get_auth, require_recent_reauth
 from app.core.errors import bad_request
 from app.models import (
     AssistantMessage, CaseAttachment, Consent, CropCycle, DiseaseCase, Farm, FarmMember, FinanceRecord, IrrigationRecord,
-    Notification, PriceWatch, PrivacyRequest, ProductReview, Seller, ShopOrder, SoilTest, SupportTicket, Task, UserProfile,
+    Notification, PriceWatch, PrivacyRequest, ProductReview, PushSubscription, Seller, ShopOrder, SoilTest, SupportTicket, Task, UserProfile,
 )
 from app.models import Field as FieldModel
 from app.modules.auth import POLICY_VERSION, me_payload, record_consent, revoke_user_sessions
@@ -147,6 +147,7 @@ def build_export(db, user) -> dict:
         "seller_profile": _rows(db.scalars(select(Seller).where(Seller.user_id == user.id)), ["business_name", "phone", "address", "state", "district", "licence_no", "gst_no", "status"]),
         "shop_orders": _rows(db.scalars(select(ShopOrder).where(ShopOrder.buyer_id == user.id)), ["id", "status", "total_paise", "ship_name", "ship_phone", "ship_address", "ship_pincode", "created_at"]),
         "assistant_messages": _rows(db.scalars(select(AssistantMessage).where(AssistantMessage.user_id == user.id).order_by(AssistantMessage.created_at)), ["role", "content", "created_at"]),
+        "push_devices": _rows(db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id).order_by(PushSubscription.created_at)), ["device", "created_at"]),
         "product_reviews": _rows(db.scalars(select(ProductReview).where(ProductReview.buyer_id == user.id)), ["product_id", "rating", "comment", "created_at"]),
     }
 
