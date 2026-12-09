@@ -2,11 +2,13 @@
 import hashlib
 import hmac
 import secrets
+import time
 import uuid
 from datetime import timedelta
 from pathlib import Path
 
 import jwt
+import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
@@ -22,6 +24,27 @@ if _common_file.exists():
     _COMMON_PASSWORDS = {line.strip().lower() for line in _common_file.read_text().splitlines() if line.strip()}
 
 MIN_PASSWORD_LENGTH = 10
+
+TOTP_STEP_SECONDS = 30
+CLOCK_OFFSET: float = 0.0  # only tests change this, to get several distinct authenticator codes quickly
+
+
+def now() -> float:
+    return time.time() + CLOCK_OFFSET
+
+
+def verify_totp(secret: str, code: str, last_step: int | None) -> int | None:
+    """Return the 30-second step the code belongs to (one step of tolerance either side) if it is valid and newer
+    than last_step; otherwise None. The caller stores the returned step so a code works only once."""
+    code = (code or "").strip()
+    totp = pyotp.TOTP(secret)
+    current = int(now() // TOTP_STEP_SECONDS)
+    floor = -1 if last_step is None else last_step
+    matched = None
+    for step in (current - 1, current, current + 1):
+        if hmac.compare_digest(totp.at(step * TOTP_STEP_SECONDS), code):
+            matched = step
+    return matched if matched is not None and matched > floor else None
 
 
 def hash_password(password: str) -> str:

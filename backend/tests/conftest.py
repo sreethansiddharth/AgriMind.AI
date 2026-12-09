@@ -2,6 +2,7 @@ import io
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 
 _tmp = Path(tempfile.mkdtemp(prefix="agrimind-test-"))
@@ -24,7 +25,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 
-from app.core import database  # noqa: E402
+from app.core import database, security  # noqa: E402
 from app.core.ratelimit import limiter  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import DevOutbox  # noqa: E402
@@ -73,6 +74,14 @@ def fresh_db():
 
 
 @pytest.fixture(autouse=True)
+def reset_clock_offset():
+    """fresh_code() moves the app's clock; never let that leak into the next test."""
+    security.CLOCK_OFFSET = 0.0
+    yield
+    security.CLOCK_OFFSET = 0.0
+
+
+@pytest.fixture(autouse=True)
 def offline_geocoding(monkeypatch):
     """Place lookups call public map services; tests must not depend on them. The services are 'down' unless a test stubs them."""
     from app.providers import geocode
@@ -116,13 +125,20 @@ def make_user(email: str, verify=True, name="Test Farmer") -> Api:
     return api
 
 
+def fresh_code(totp) -> str:
+    """An authenticator code for the next 30-second step. Each code works once, so every use needs a new one."""
+    security.CLOCK_OFFSET += 30
+    return totp.at(time.time() + security.CLOCK_OFFSET)
+
+
 def admin_with_mfa() -> Api:
     api = Api()
     assert api.post("/api/v1/auth/login", json={"identifier": "admin@test.local", "password": "Admin-Pass-Long-2026"}).status_code == 200
     secret = api.post("/api/v1/auth/mfa/setup").json()["secret"]
-    r = api.post("/api/v1/auth/mfa/enable", json={"code": pyotp.TOTP(secret).now()})
+    totp = pyotp.TOTP(secret)
+    r = api.post("/api/v1/auth/mfa/enable", json={"code": fresh_code(totp)})
     assert r.status_code == 200, r.text
-    api.totp = pyotp.TOTP(secret)
+    api.totp = totp
     return api
 
 

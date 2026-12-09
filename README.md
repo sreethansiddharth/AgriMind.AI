@@ -247,6 +247,8 @@ and restart the backend. Without a key the widget explains that it isn't set up.
   production switch to PostgreSQL/PostGIS (`docker-compose.yml`), Celery/RQ workers and a Redis rate limiter, generate
   Alembic migrations (schema is currently created with `create_all` in development), use S3-compatible storage, a
   secret manager, TLS, backups and monitoring.
+  Production databases need the new column `users.mfa_last_step` (nullable integer; one authenticator code works once):
+  `ALTER TABLE users ADD COLUMN mfa_last_step INTEGER;`. The development database gets it automatically.
 - **Providers to license/configure:** commercial weather licence (Open-Meteo free tier is non-commercial), DLT-registered
   SMS gateway, SMTP, Razorpay keys, Google OAuth.
 - Terms and privacy pages are placeholders pending legal review (DPDP Act 2023, consumer protection, e-commerce, tax).

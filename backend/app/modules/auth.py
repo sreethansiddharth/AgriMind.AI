@@ -17,7 +17,7 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session as DbSession
 
-from app.core import crypto
+from app.core import crypto, security
 from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.database import get_db, utcnow
@@ -478,16 +478,31 @@ def mfa_login(body: MfaLoginIn, request: Request, response: Response, db: DbSess
     user = db.get(User, t.user_id)
     if not user or user.status != "active" or not user.mfa_enabled_at:
         raise AppError(401, "invalid_credentials", GENERIC_LOGIN_ERROR)
-    if not _check_second_factor(db, user, body.code, body.recovery_code):
+    try:
+        second_factor_ok = _check_second_factor(db, user, body.code, body.recovery_code)
+    except AppError:
+        db.commit()  # keep the attempt count
+        raise
+    if not second_factor_ok:
         db.commit()
         raise AppError(401, "invalid_code", "That code is not valid.")
     t.used_at = utcnow()
     return start_session(db, user, request, response, "password+mfa", mfa_verified=True)
 
 
+REUSED_CODE_MESSAGE = "That code was already used. Wait for the next code in your authenticator app and try again."
+
+
 def _check_second_factor(db, user: User, code: str | None, recovery_code: str | None) -> bool:
     if code and user.mfa_secret:
-        return pyotp.TOTP(crypto.decrypt(user.mfa_secret)).verify(code.strip(), valid_window=1)
+        secret = crypto.decrypt(user.mfa_secret)
+        step = security.verify_totp(secret, code, user.mfa_last_step)
+        if step is None:
+            if security.verify_totp(secret, code, None) is not None:
+                raise AppError(401, "invalid_code", REUSED_CODE_MESSAGE)
+            return False
+        user.mfa_last_step = step  # committed with the rest of the request
+        return True
     if recovery_code:
         normalised = recovery_code.strip().replace("-", "").lower()
         rc = db.scalar(select(RecoveryCode).where(RecoveryCode.user_id == user.id, RecoveryCode.used_at.is_(None),
@@ -695,8 +710,13 @@ def mfa_setup(ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_
 def mfa_enable(body: MfaCodeIn, request: Request, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     if ctx.user.mfa_enabled_at or not ctx.user.mfa_secret:
         raise bad_request("Start two-factor setup first", "mfa_not_pending")
-    if not pyotp.TOTP(crypto.decrypt(ctx.user.mfa_secret)).verify(body.code.strip(), valid_window=1):
+    secret = crypto.decrypt(ctx.user.mfa_secret)
+    step = security.verify_totp(secret, body.code, ctx.user.mfa_last_step)
+    if step is None:
+        if security.verify_totp(secret, body.code, None) is not None:
+            raise AppError(401, "invalid_code", REUSED_CODE_MESSAGE)
         raise bad_request("That code is not valid. Check your authenticator app's time is correct.", "invalid_code")
+    ctx.user.mfa_last_step = step
     ctx.user.mfa_enabled_at = utcnow()
     ctx.session.mfa_verified_at = utcnow()
     db.execute(update(RecoveryCode).where(RecoveryCode.user_id == ctx.user.id, RecoveryCode.used_at.is_(None)).values(used_at=utcnow()))
