@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  @apply text-gray-900 antialiased;
+  font-size: 16px;
+  background-image: radial-gradient(1100px 560px at 100% -10%, #dff1da 0%, transparent 60%), radial-gradient(900px 520px at -10% 110%, #f4ecd9 0%, transparent 55%);
+  background-attachment: fixed;
+}
+::selection { background: #b9dfba; }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.page-in { animation: page-in 0.35s ease-out both; }
+@keyframes float-slow { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.float-slow { animation: float-slow 6s ease-in-out infinite; }
+/* Farm-scene pieces used across the app (components/Scenery.tsx) */
+@keyframes scene-cloud { from { transform: translateX(-260px); } to { transform: translateX(110vw); } }
+.scene-cloud { animation: scene-cloud 140s linear infinite; }
+@keyframes scene-cloud-sm { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(26px); } }
+.scene-cloud-sm { animation: scene-cloud-sm 14s ease-in-out infinite; }
+@keyframes scene-sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+.scene-sway { transform-box: fill-box; transform-origin: 50% 100%; animation: scene-sway 4s ease-in-out infinite; }
+@keyframes scene-spin { to { transform: rotate(360deg); } }
+.scene-spin { animation: scene-spin 40s linear infinite; }
+@keyframes scene-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.group:hover .scene-bob { animation: scene-bob 1s ease-in-out infinite; }
+:focus-visible { outline: 2px solid #3a8f40; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

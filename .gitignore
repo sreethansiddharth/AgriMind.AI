@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+backend/.venv/
+backend/.env
+backend/*.db
+backend/*.db-*
+backend/storage/
+.pytest_cache/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
+
+# ML: raw downloads are re-fetched by `python -m ml.build_dataset`; processed data and artifacts are kept
+backend/ml/data/raw/
+
+# Plant classifier training data and intermediate files (large; downloaded by ml/plant)
+backend/ml/plant/data/

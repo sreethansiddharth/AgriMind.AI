@@ -1,0 +1,15 @@
+dinov2_vits14: train 15514 (field 7295), field val 1185, classes 122
+current: logistic C=0.03                             field-val top-1 0.698 | crop known 0.820
+logistic C=0.01, field photos weighted x2            field-val top-1 0.698 | crop known 0.821
+logistic C=0.03, field photos weighted x2            field-val top-1 0.706 | crop known 0.828
+logistic C=0.01, field photos weighted x3            field-val top-1 0.702 | crop known 0.827
+logistic C=0.03, field photos weighted x3            field-val top-1 0.709 | crop known 0.826
+logistic C=0.01, field photos weighted x5            field-val top-1 0.707 | crop known 0.826
+logistic C=0.03, field photos weighted x5            field-val top-1 0.703 | crop known 0.818
+logistic on length-normalised features               field-val top-1 0.696 | crop known 0.819
+logistic, normalised, field x3                       field-val top-1 0.705 | crop known 0.825
+neural head (1 hidden layer), seed 0                 field-val top-1 0.712 | crop known 0.825
+neural head (1 hidden layer), seed 1                 field-val top-1 0.730 | crop known 0.839
+neural head, 2 seeds averaged                        field-val top-1 0.735 | crop known 0.841
+logistic (field x3) + neural head averaged           field-val top-1 0.735 | crop known 0.841
+one specialist head per crop (field x3)              crop known 0.808

@@ -1,0 +1,15 @@
+# Local infrastructure for running against PostgreSQL/PostGIS and Redis instead of SQLite.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: agrimind
+      POSTGRES_PASSWORD: agrimind
+      POSTGRES_DB: agrimind
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+volumes:
+  pgdata:

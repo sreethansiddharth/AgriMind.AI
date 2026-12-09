@@ -1,0 +1,137 @@
+// Typed fetch wrapper. Auth uses HttpOnly cookies set by the API (no tokens in localStorage);
+// unsafe requests carry the double-submit CSRF header.
+// Every save/delete/upload shows a toast (lib/actionMessages.ts), and failures show an error toast, site-wide.
+
+import { isQuietError, successMessage } from "./actionMessages";
+import { notify } from "./toast";
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  details: Record<string, unknown>;
+  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const BASE = "/api/v1";
+
+function csrfToken(): string | undefined {
+  return document.cookie
+    .split("; ")
+    .find((c) => c.startsWith("am_csrf="))
+    ?.split("=")[1];
+}
+
+let refreshing: Promise<boolean> | null = null;
+
+function refreshSession(): Promise<boolean> {
+  if (!refreshing) {
+    const token = csrfToken();
+    refreshing = fetch(`${BASE}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { "X-CSRF-Token": token } : {},
+    })
+      .then((r) => r.ok || r.status === 409)
+      .catch(() => false)
+      .finally(() => {
+        setTimeout(() => (refreshing = null), 0);
+      });
+  }
+  return refreshing;
+}
+
+type Options = {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  form?: FormData;
+  headers?: Record<string, string>;
+  query?: Record<string, string | number | boolean | undefined | null>;
+  /** Toast override for this call: false = no toasts, or a custom success message. */
+  toast?: false | { title: string; description?: string };
+};
+
+export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
+  const method = opts.method ?? (opts.body !== undefined || opts.form ? "POST" : "GET");
+  try {
+    const out = await request<T>(path, opts);
+    if (method !== "GET" && opts.toast !== false) {
+      const msg = opts.toast ?? successMessage(method, path);
+      if (msg) notify({ tone: "success", key: `ok:${msg.title}`, ...msg });
+    }
+    return out;
+  } catch (e) {
+    if (opts.toast !== false) toastFailure(e, method, path);
+    throw e;
+  }
+}
+
+function toastFailure(e: unknown, method: string, path: string) {
+  if (!(e instanceof ApiError) || isQuietError(method, path)) return;
+  if (e.status === 0) {
+    notify({ tone: "error", key: "offline", title: "You're offline", description: e.message, duration: 8000 });
+  } else if (e.status === 401) {
+    if (method !== "GET") notify({ tone: "warning", key: "session", title: "Please sign in again", description: "Your session has ended." });
+  } else if (method !== "GET") {
+    notify({ tone: "error", title: e.status === 422 ? "Please check the details" : "That didn't work", description: errorMessage(e), duration: 8000 });
+  } else if (e.status >= 500) {
+    // Page loads show their own error panel; one toast is enough to flag a server problem.
+    notify({ tone: "error", key: "server", title: "Something went wrong on our side", description: "Please try again in a moment.", duration: 8000 });
+  }
+}
+
+async function request<T = any>(path: string, opts: Options = {}, retry = true): Promise<T> {
+  const method = opts.method ?? (opts.body !== undefined || opts.form ? "POST" : "GET");
+  const headers: Record<string, string> = { ...opts.headers };
+  if (method !== "GET") {
+    const token = csrfToken();
+    if (token) headers["X-CSRF-Token"] = token;
+  }
+  let body: BodyInit | undefined;
+  if (opts.form) body = opts.form;
+  else if (opts.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(opts.body);
+  }
+  let url = BASE + path;
+  if (opts.query) {
+    const qs = new URLSearchParams();
+    Object.entries(opts.query).forEach(([k, v]) => v !== undefined && v !== null && v !== "" && qs.set(k, String(v)));
+    if ([...qs].length) url += `?${qs}`;
+  }
+  let res: Response;
+  try {
+    res = await fetch(url, { method, headers, body, credentials: "include" });
+  } catch {
+    throw new ApiError(0, "network_error", "No connection. Check your internet and try again.");
+  }
+  if (res.status === 401 && retry && !path.startsWith("/auth/login") && !path.startsWith("/auth/refresh")) {
+    const data = await res.clone().json().catch(() => null);
+    if (data?.error?.code === "not_authenticated" && (await refreshSession())) {
+      return request<T>(path, opts, false);
+    }
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    const err = data?.error;
+    throw new ApiError(res.status, err?.code ?? "error", err?.message ?? "Something went wrong. Please try again.", err?.details ?? {});
+  }
+  if (res.status === 204) return undefined as T;
+  const ctype = res.headers.get("content-type") ?? "";
+  return (ctype.includes("application/json") ? res.json() : (res.blob() as unknown)) as Promise<T>;
+}
+
+export function errorMessage(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.code === "validation_error") {
+      const fields = (e.details.fields as { field: string; message: string }[] | undefined) ?? [];
+      if (fields.length) return fields.map((f) => `${f.field.replace(/_/g, " ")}: ${f.message}`).join("; ");
+    }
+    return e.message;
+  }
+  return "Something went wrong. Please try again.";
+}

@@ -1,0 +1,56 @@
+/* Original index.css commented out below:
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  @apply text-gray-900 antialiased;
+  font-size: 16px;
+  background-image: radial-gradient(1100px 560px at 100% -10%, #dff1da 0%, transparent 60%), radial-gradient(900px 520px at -10% 110%, #f4ecd9 0%, transparent 55%);
+  background-attachment: fixed;
+}
+::selection { background: #b9dfba; }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.page-in { animation: page-in 0.35s ease-out both; }
+@keyframes float-slow { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.float-slow { animation: float-slow 6s ease-in-out infinite; }
+:focus-visible { outline: 2px solid #3a8f40; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+*/
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { -webkit-text-size-adjust: 100%; }
+html.dark {
+  color-scheme: dark;
+}
+body {
+  @apply text-gray-900 antialiased transition-colors duration-200;
+  font-size: 16px;
+  background-color: #f8faf8;
+  background-image: radial-gradient(1100px 560px at 100% -10%, #dff1da 0%, transparent 60%), radial-gradient(900px 520px at -10% 110%, #f4ecd9 0%, transparent 55%);
+  background-attachment: fixed;
+}
+html.dark body {
+  @apply text-gray-100 bg-[#070e0a];
+  background-image: radial-gradient(1100px 600px at 100% -10%, rgba(20, 60, 30, 0.25) 0%, transparent 60%), radial-gradient(900px 520px at -10% 110%, rgba(10, 40, 20, 0.2) 0%, transparent 55%);
+}
+html.dark legend {
+  color: #f3f4f6;
+}
+html.dark fieldset {
+  border-color: #1a3324;
+}
+html.dark hr {
+  border-color: #1a3324;
+}
+::selection { background: #3a8f40; color: #ffffff; }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.page-in { animation: page-in 0.35s ease-out both; }
+@keyframes float-slow { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.float-slow { animation: float-slow 6s ease-in-out infinite; }
+:focus-visible { outline: 2px solid #3a8f40; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

@@ -1,0 +1,13 @@
+C=0.003: field-val macro-F1 0.581
+C=0.01: field-val macro-F1 0.615
+C=0.03: field-val macro-F1 0.641
+C=0.1: field-val macro-F1 0.634
+chosen C 0.03
+temperature 1.014
+threshold for 90% precision on field val: 0.79
+plantdoc {'n': 236, 'accuracy': 0.581, 'accuracy_ci95': [0.521, 0.644], 'macro_f1': 0.602, 'crop_conditioned_accuracy': 0.695, 'crop_only_accuracy': 0.826, 'ece': 0.057, 'top3': 0.869, 'ece_before_calibration': 0.062, 'at_threshold': {'coverage': 0.301, 'precision': 0.873}, 'images_in_unsupported_classes_excluded': 0}
+plantseg {'n': 1540, 'accuracy': 0.738, 'accuracy_ci95': [0.718, 0.759], 'macro_f1': 0.705, 'crop_conditioned_accuracy': 0.844, 'crop_only_accuracy': 0.864, 'ece': 0.026, 'top3': 0.916, 'ece_before_calibration': 0.028, 'at_threshold': {'coverage': 0.49, 'precision': 0.92}, 'images_in_unsupported_classes_excluded': 21}
+plantvillage {'n': 2245, 'accuracy': 0.965, 'accuracy_ci95': [0.956, 0.972], 'macro_f1': 0.965, 'crop_conditioned_accuracy': 0.967, 'crop_only_accuracy': 0.997, 'ece': 0.08, 'top3': 0.998, 'ece_before_calibration': 0.077, 'at_threshold': {'coverage': 0.824, 'precision': 0.998}, 'images_in_unsupported_classes_excluded': 0}
+background {'n': 300, 'mean_confidence': 0.239, 'share_above_threshold': 0.0, 'plantdoc_test_mean_confidence': 0.638}
+lab-only ablation {'plantvillage': {'accuracy_on_covered_classes': 0.974, 'n': 2245}, 'plantdoc': {'accuracy_on_covered_classes': 0.381, 'n': 236}, 'plantseg': {'accuracy_on_covered_classes': 0.343, 'n': 361}}
+saved C:\Users\sreet\Downloads\AgriMindAI\backend\ml\plant\artifacts

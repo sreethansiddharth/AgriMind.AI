@@ -1,0 +1,7 @@
+logistic C=0.01 field x1: field-val macro-F1 0.615, top-1 0.672
+logistic C=0.01 field x3: field-val macro-F1 0.643, top-1 0.702
+logistic C=0.03 field x1: field-val macro-F1 0.641, top-1 0.698
+logistic C=0.03 field x3: field-val macro-F1 0.649, top-1 0.709
+logistic C=0.1 field x1: field-val macro-F1 0.634, top-1 0.700
+logistic C=0.1 field x3: field-val macro-F1 0.638, top-1 0.699
+neural x3 alpha=0.03: field-val macro-F1 0.665, top-1 0.735

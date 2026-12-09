@@ -1,0 +1,186 @@
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\swiglu_ffn.py:51: UserWarning: xFormers is not available (SwiGLU)
+  warnings.warn("xFormers is not available (SwiGLU)")
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\attention.py:33: UserWarning: xFormers is not available (Attention)
+  warnings.warn("xFormers is not available (Attention)")
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\block.py:40: UserWarning: xFormers is not available (Block)
+  warnings.warn("xFormers is not available (Block)")
+  test-00000-of-00001.parquet: 32/623
+  test-00000-of-00001.parquet: 64/623
+  test-00000-of-00001.parquet: 96/623
+  test-00000-of-00001.parquet: 128/623
+  test-00000-of-00001.parquet: 160/623
+  test-00000-of-00001.parquet: 192/623
+  test-00000-of-00001.parquet: 224/623
+  test-00000-of-00001.parquet: 256/623
+  test-00000-of-00001.parquet: 288/623
+  test-00000-of-00001.parquet: 320/623
+  test-00000-of-00001.parquet: 352/623
+  test-00000-of-00001.parquet: 384/623
+  test-00000-of-00001.parquet: 416/623
+  test-00000-of-00001.parquet: 448/623
+C:\Users\sreet\Downloads\AgriMindAI\backend\.venv\Lib\site-packages\PIL\Image.py:1054: UserWarning: Palette images with Transparency expressed in bytes should be converted to RGBA images
+  warnings.warn(
+  test-00000-of-00001.parquet: 480/623
+  test-00000-of-00001.parquet: 512/623
+  test-00000-of-00001.parquet: 544/623
+  test-00000-of-00001.parquet: 576/623
+  test-00000-of-00001.parquet: 608/623
+  test-00000-of-00001.parquet: 623/623
+  train-00000-of-00003.parquet: 32/831
+  train-00000-of-00003.parquet: 64/831
+  train-00000-of-00003.parquet: 96/831
+C:\Users\sreet\Downloads\AgriMindAI\backend\.venv\Lib\site-packages\PIL\Image.py:1054: UserWarning: Palette images with Transparency expressed in bytes should be converted to RGBA images
+  warnings.warn(
+  train-00000-of-00003.parquet: 128/831
+  train-00000-of-00003.parquet: 160/831
+  train-00000-of-00003.parquet: 192/831
+  train-00000-of-00003.parquet: 224/831
+  train-00000-of-00003.parquet: 256/831
+  train-00000-of-00003.parquet: 288/831
+  train-00000-of-00003.parquet: 320/831
+  train-00000-of-00003.parquet: 352/831
+  train-00000-of-00003.parquet: 384/831
+  train-00000-of-00003.parquet: 416/831
+  train-00000-of-00003.parquet: 448/831
+  train-00000-of-00003.parquet: 480/831
+  train-00000-of-00003.parquet: 512/831
+  train-00000-of-00003.parquet: 544/831
+  train-00000-of-00003.parquet: 576/831
+  train-00000-of-00003.parquet: 608/831
+  train-00000-of-00003.parquet: 640/831
+  train-00000-of-00003.parquet: 672/831
+  train-00000-of-00003.parquet: 704/831
+  train-00000-of-00003.parquet: 736/831
+  train-00000-of-00003.parquet: 768/831
+  train-00000-of-00003.parquet: 800/831
+  train-00000-of-00003.parquet: 831/831
+  train-00001-of-00003.parquet: 32/831
+  train-00001-of-00003.parquet: 64/831
+  train-00001-of-00003.parquet: 96/831
+  train-00001-of-00003.parquet: 128/831
+  train-00001-of-00003.parquet: 160/831
+  train-00001-of-00003.parquet: 192/831
+  train-00001-of-00003.parquet: 224/831
+  train-00001-of-00003.parquet: 256/831
+  train-00001-of-00003.parquet: 288/831
+  train-00001-of-00003.parquet: 320/831
+  train-00001-of-00003.parquet: 352/831
+  train-00001-of-00003.parquet: 384/831
+  train-00001-of-00003.parquet: 416/831
+C:\Users\sreet\Downloads\AgriMindAI\backend\.venv\Lib\site-packages\PIL\Image.py:1054: UserWarning: Palette images with Transparency expressed in bytes should be converted to RGBA images
+  warnings.warn(
+  train-00001-of-00003.parquet: 448/831
+  train-00001-of-00003.parquet: 480/831
+  train-00001-of-00003.parquet: 512/831
+  train-00001-of-00003.parquet: 544/831
+  train-00001-of-00003.parquet: 576/831
+  train-00001-of-00003.parquet: 608/831
+  train-00001-of-00003.parquet: 640/831
+  train-00001-of-00003.parquet: 672/831
+  train-00001-of-00003.parquet: 704/831
+  train-00001-of-00003.parquet: 736/831
+  train-00001-of-00003.parquet: 768/831
+  train-00001-of-00003.parquet: 800/831
+  train-00001-of-00003.parquet: 831/831
+  train-00002-of-00003.parquet: 32/830
+  train-00002-of-00003.parquet: 64/830
+  train-00002-of-00003.parquet: 96/830
+  train-00002-of-00003.parquet: 128/830
+  train-00002-of-00003.parquet: 160/830
+  train-00002-of-00003.parquet: 192/830
+  train-00002-of-00003.parquet: 224/830
+  train-00002-of-00003.parquet: 256/830
+  train-00002-of-00003.parquet: 288/830
+  train-00002-of-00003.parquet: 320/830
+C:\Users\sreet\Downloads\AgriMindAI\backend\.venv\Lib\site-packages\PIL\Image.py:1054: UserWarning: Palette images with Transparency expressed in bytes should be converted to RGBA images
+  warnings.warn(
+  train-00002-of-00003.parquet: 352/830
+  train-00002-of-00003.parquet: 384/830
+  train-00002-of-00003.parquet: 416/830
+  train-00002-of-00003.parquet: 448/830
+  train-00002-of-00003.parquet: 480/830
+  train-00002-of-00003.parquet: 512/830
+  train-00002-of-00003.parquet: 544/830
+  train-00002-of-00003.parquet: 576/830
+  train-00002-of-00003.parquet: 608/830
+  train-00002-of-00003.parquet: 640/830
+  train-00002-of-00003.parquet: 672/830
+  train-00002-of-00003.parquet: 704/830
+  train-00002-of-00003.parquet: 736/830
+  train-00002-of-00003.parquet: 768/830
+  train-00002-of-00003.parquet: 800/830
+  train-00002-of-00003.parquet: 830/830
+C:\Users\sreet\Downloads\AgriMindAI\backend\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:455: OptimizeWarning: Unknown solver options: iprint
+  opt_res = optimize.minimize(
+C=0.01: val acc 0.885
+C:\Users\sreet\Downloads\AgriMindAI\backend\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:455: OptimizeWarning: Unknown solver options: iprint
+  opt_res = optimize.minimize(
+C=0.03: val acc 0.885
+C:\Users\sreet\Downloads\AgriMindAI\backend\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:455: OptimizeWarning: Unknown solver options: iprint
+  opt_res = optimize.minimize(
+C=0.1: val acc 0.882
+C:\Users\sreet\Downloads\AgriMindAI\backend\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:455: OptimizeWarning: Unknown solver options: iprint
+  opt_res = optimize.minimize(
+C=0.3: val acc 0.879
+{
+ "dataset": "Nattakarn/fruit-and-vegetable-image-recognition (Hugging Face)",
+ "classes": 36,
+ "train": 2119,
+ "test": 623,
+ "C": 0.01,
+ "temperature": 0.635,
+ "confidence_threshold": 0.81,
+ "test_accuracy": 0.912,
+ "test_accuracy_ci95": [
+  0.888,
+  0.933
+ ],
+ "macro_f1": 0.905,
+ "top3": 0.984,
+ "at_threshold": {
+  "coverage": 0.82,
+  "precision": 0.977
+ },
+ "top_confusions": [
+  {
+   "true": "corn",
+   "predicted": "sweetcorn",
+   "count": 9
+  },
+  {
+   "true": "capsicum",
+   "predicted": "bell pepper",
+   "count": 5
+  },
+  {
+   "true": "potato",
+   "predicted": "sweetpotato",
+   "count": 3
+  },
+  {
+   "true": "orange",
+   "predicted": "lemon",
+   "count": 3
+  },
+  {
+   "true": "turnip",
+   "predicted": "beetroot",
+   "count": 2
+  },
+  {
+   "true": "paprika",
+   "predicted": "capsicum",
+   "count": 2
+  },
+  {
+   "true": "raddish",
+   "predicted": "turnip",
+   "count": 2
+  },
+  {
+   "true": "bell pepper",
+   "predicted": "capsicum",
+   "count": 2
+  }
+ ]
+}

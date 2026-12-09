@@ -1,0 +1,265 @@
+# AgriMind AI
+
+Farm management and crop-health platform for Indian farmers, FPOs and agricultural experts, built from
+[AgriMind_AI_Product_Requirements.md](AgriMind_AI_Product_Requirements.md).
+
+This build covers the **recommended first pilot (PRD §19)** plus parts of later stages, as a modular monolith:
+FastAPI backend + React/TypeScript web app sharing one versioned REST API (`/api/v1`) that mobile clients can reuse.
+
+## Run it locally
+
+Requirements: Python 3.12, Node 20+.
+
+```bash
+# Backend (http://localhost:8000, API docs at /api/v1/docs)
+cd backend
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt      # macOS/Linux: .venv/bin/pip
+cp .env.example .env                                # optional; defaults work for local dev
+.venv/Scripts/python -m uvicorn app.main:app --reload --port 8000
+
+# Frontend (http://localhost:5173) — proxies /api to the backend
+cd frontend
+npm install
+npm run dev
+```
+
+- **Emails/SMS in development** are captured, not sent: open <http://localhost:5173/dev-mailbox> to click
+  verification and reset links or read OTP codes.
+- **Bootstrap admin:** `admin@agrimind.local` / `ChangeMe!Admin2026`. Admin pages require two-factor
+  authentication: sign in → Account → Security → set up 2FA, then open Admin.
+- **Payments** use a dev simulator that sends a *signed webhook* through the real verification path.
+- **Tests:** `cd backend && .venv/Scripts/python -m pytest` (87 tests: auth, RBAC/tenant isolation, MFA/admin,
+  audit-chain tampering, billing webhooks/idempotency, uploads, Plant Doctor, escalation, irrigation, soil, crop advisor, assistant).
+
+## What is built
+
+| Area | Status |
+|---|---|
+| Auth (§3) | Email+password (Argon2id, common-password blocklist), email verification, phone OTP, optional Google OIDC, MFA (TOTP + hashed recovery codes), step-up re-auth, HttpOnly cookie sessions with short-lived access JWT + rotating refresh tokens with reuse detection, logout/logout-all, session list/revoke, single-use expiring reset tokens, rate limiting, no account enumeration, CSRF double-submit |
+| RBAC & tenancy (§2, §3.7) | Farm roles (owner/manager/worker/viewer), organisation roles, platform roles (admin/support/expert); all enforced server-side; inaccessible records return 404 (IDOR protection) |
+| Farms (§4) | Farms, fields (GeoJSON boundary), crop cycles with FAO-56 stage tracking, members, timeline fed by domain events, tasks, income/expense records |
+| Plant Doctor (§5.1) | AI photo reading (needs API key), multi-photo cases, on-device compression, server-side image validation + EXIF stripping, quality checks (blur/light/plant presence), visible-symptom measurement, cross-module context (weather, soil, irrigation), follow-up comparison, feedback, harmful-advice reporting, **never forces a diagnosis**, escalation always free |
+| Experts & directory (§5.2) | Expert applications + admin verification, triage queue, assignment, accept/decline/refer, assessments, case messaging; support-centre directory with source, verification history, staleness and "report incorrect details" |
+| Weather & alerts (§5.6) | Open-Meteo adapter with caching and graceful degradation; forecast-derived alerts clearly labelled as *not* official IMD warnings |
+| Irrigation (§5.3) | FAO-56 water balance (Kc × ET₀, effective rain, soil TAW/RAW, rain forecast); shows inputs, confidence and missing data; amounts only when data supports them |
+| Soil (§5.7) | Soil-test records, Soil-Health-Card-style interpretation in plain language, trends |
+| Billing (§7, §8) | Configurable plans/entitlements/limits, usage metering, checkout, verified+idempotent webhooks, GST invoices, failed payment grace period, cancel at period end, refunds, organisation plans |
+| Organisations (§2.4) | Create org, consent-based invitations, farmer-controlled farm sharing, aggregate dashboard, org audit view |
+| Admin console (§15) | Metrics, users (suspend/roles), directory, experts, case oversight, plans, payments/refunds, model versions (activate/rollback), knowledge sources & guidance approval, feedback review, privacy requests, support tickets, audit log search + hash-chain verification; every action needs a reason |
+| Privacy (§10.2) | Granular consent ledger, data export, account deletion with retention exceptions, model-training opt-in per case |
+| Web app (§10.4) | Mobile-first, large touch targets, English/Hindi UI, empty/loading/error states, PWA manifest |
+
+## Crop Advisor — location, region data and what feeds it
+
+**Give a place or a point, either way.** The location can be a map pin, the device location, typed coordinates, or a country / state / district:
+* *Coordinates → place.* Using "my current location", dropping a pin on the farm map, or typing coordinates fills the **country, state and district**
+  on the Crop Advisor and the farm form (`GET /api/v1/reference/locate`: OpenStreetMap Nominatim, BigDataCloud as fallback). Names are matched to the
+  app's state list and to the district names in the crop statistics (old and new spellings such as Belgaum/Belagavi; a place the map service calls something
+  else, e.g. Pimpri-Chinchwad, resolves to the nearest district with data and says so). Nothing the user typed is overwritten by a lookup.
+* *Place → coordinates.* Choosing a state and a district (picker with the state's districts) finds the location on the map (`GET /api/v1/reference/geocode`:
+  district centroids from the crop statistics, else Open-Meteo/Nominatim). The Recommend button also works with only a place: the server finds the coordinates itself.
+* The filled-in region is not decoration: the district and state decide which **local crop history, yields and seasons** are used, which **IMD rainfall record**
+  corrects the climate, and the "Where you are" facts shown on every crop and in its detail view. Lookups are cached, rate-limited per user, and send only the coordinates or place names.
+
+**Rainfall is corrected with measured data.** The 50 km satellite grid reads far too wet on the rain-shadow side of the Western Ghats (Pune 1,730 mm; Nashik 1,639 mm),
+which used to push rice to the top there. `ml/build_regional.py` builds district rainfall normals from IMD station records (1969–2020, India Data Portal; 133 districts
+with a usable series). A district with its own series uses it (Pune ≈ 760 mm, Nashik ≈ 650 mm); a district without one borrows the measured/satellite ratio of nearby ones
+when they agree (150 km, 2 nearest, 70% of the ratio). Checked leave-one-out: districts within 25% of the gauge value went from **77% to 82%** and those off by more than 50% from
+**6.9% to 4.6%** (the settings were picked from a 240-setting sweep on the same districts, so treat the gain as modest). Excluded: one faulty series (Jhunjhunu 2,461 mm vs ~450 mm)
+and districts whose gauges differ by more than 2× (Satara: a hill station and a plains gauge average to a figure that suits neither). The same correction is applied when training
+and at request time. Retraining with it left the held-out accuracy unchanged (78.5% → 77.9% unseen states, 91.0% → 90.8% unseen districts: within noise), so the gain is realism in
+rain-shadow districts, not a better average score.
+
+**Outside India** the world-average "how widely grown" guess was replaced by the user's own country's harvested-area shares from FAOSTAT (`ml/build_world.py`, 188 countries, latest 5 years): soybean now
+outranks sorghum in the US. On the 45-region benchmark, commonly grown crops found in the top 8 rose from 54% to 69% and implausible crops in the top 5 fell from 0.04 to 0
+(`ml/crop_tune_country.py`; a mid-plateau setting was chosen, but the benchmark is small and its "grown" lists come from general knowledge).
+
+**Rebuild** (from `backend/`): `python -m ml.build_regional` (IMD rainfall, state statistics) · `python -m ml.build_world` (FAOSTAT) · `python -m ml.train` (retrains with the rain correction and writes the model card).
+
+**Not done:** UPAg (upag.gov.in) and the DES "Area, Production & Yield" portal (data.desagri.gov.in) are interactive portals with no static download, so their more recent district figures
+are not included; the district statistics still end in 2015 and the state statistics in 2019. The IMD "state-wise rainfall" page only serves period-to-date actual vs. normal, so the IMD
+normals come from the station series above. MIRCA-OS (Nature Scientific Data, 5-arcminute global crop-area rasters) is not integrated: it would give crop prevalence at the user's own grid
+cell worldwide and is the natural next step. When SoilGrids is unreachable the advisor shows pH "unknown" rather than a state-average guess.
+
+### Trained models
+
+`Crop Advisor` (`/crop-recommendation`, API `GET /api/v1/crop-recommendations`) scores crops for any location in India
+from five signals, each shown to the user:
+
+| Signal | Weight | Source |
+|---|---|---|
+| Crop needs vs. climate (rules) | 15% | FAO EcoCrop / ICAR-style temperature & rainfall ranges, soil match |
+| Grown in similar climates and nearby (**trained**) | 40% | Predicts each crop's share of cropped land from climate (ExtraTrees regression on 517 Indian districts: data.gov.in district crop statistics 2006–2015 + NASA POWER climatology, rainfall corrected with IMD gauge records), averaged with what the 4 nearest districts actually grow, then calibrated to "chance it is a main crop" |
+| Soil pH & season (**trained**) | 10% | Random forest on the Kaggle Crop Recommendation dataset (temperature, humidity, pH, rainfall) |
+| Grown in your district | 25% | Actual crop area shares and yields for the matched district (2006–2015) |
+| Grown in your state, recent years | 10% | State crop shares and yields 2015–2019 (Kaggle "Crop yield data with soil and weather", state × year × crop) |
+
+The district and state signals count how much of the land a crop covers (a crop on 8% of the land scores below one on 40%), not just whether it
+is "a main crop". The 15/40/10/25/10 split is a judgement checked against known districts, not a fitted optimum (the district history cannot
+be used to fit its own weight).
+
+Soil pH comes from the farm's latest soil test, else ISRIC SoilGrids. Crops supported by fewer signals are scored down,
+and crops whose signals disagree are labelled "signals disagree".
+
+**Evaluation (`ml/artifacts/model_card.json`), share of a district's top-3 crops found in the model's top 5:**
+
+| Test | First model (random-forest classifier) | Current model | Always suggest India's commonest crops |
+|---|---|---|---|
+| State never seen in training | 74.7% | **78.5%** | 61.5% |
+| District never seen, neighbouring districts known (the situation of a real farm in India) | 86.1% | **91.0%** | 61.5% |
+| The app's whole blend with the rules, unseen district | 82.9% | **90.6%** | |
+
+Mean AUC 0.83 across 23 crops (was 0.81). Strong for climate-driven crops (coconut 0.99, wheat 0.96, lentil 0.92); still weak where
+irrigation and markets decide (maize 0.62, potato 0.65, sugarcane 0.74). The comparison of alternatives is in `ml/crop_experiments.py` and
+`ml/crop_experiments2.py` (logs in `ml/artifacts/`): regression on area share beat classification, nearby districts added the most, extra
+climate descriptors and latitude/longitude added little, and SoilGrids soil features could not be tested because the service timed out.
+The rules were given less weight (35% → 15%) because on their own they find only 34% of a district's top crops; they still remove crops
+that cannot grow and carry the soil-test effect, and a measured soil problem now also lowers the trained signal. Half of the trained signal
+is "what the neighbours grow", so it reflects local habit and markets, not only agronomy. The Kaggle model's 96% cross-validated accuracy is inflated by that
+dataset being balanced and partly synthetic, which is why it carries the least weight.
+
+**Retrain** (from `backend/`): `python -m ml.build_dataset` (downloads, geocodes districts, fetches climate; cached and
+resumable, ~10 min first time) then `python -m ml.train`. Provenance and licences are recorded in `ml/data/sources.json`;
+the new version is registered in Admin → AI on next start.
+
+**Known gaps:** 129 of 646 districts could not be geocoded unambiguously (renamed/split districts) and were left out
+of training rather than guessed (they still get the state signal, and the district picker lists IMD's current names). The satellite grid can still misjudge rainfall
+in districts without an IMD series — users can enter their own yearly rainfall. The district statistics' mirror should be replaced by a direct data.gov.in download before
+commercial launch. HWSD, OpenLandMap, ERA5 and NBSS&LUP were not used: they need accounts or large raster processing.
+
+## Worldwide use
+
+Farms and profiles have a **country** (196 listed). Choosing it changes the **soil types** (FAO WRB groups plus folk names: black cotton,
+chernozem, terra rossa, volcanic, peat, saline, desert, etc.), the **irrigation methods** (centre pivot, drip, paddy, qanat/karez,
+flood-recession, hand watering, …) and the default area unit; India keeps its state list, other countries use free text.
+The lists are common choices per agro-ecological region (`backend/app/reference/world.py`), not a national soil survey; "Not sure"
+estimates soil from SoilGrids (global). The Crop Advisor works anywhere using NASA POWER climate, SoilGrids soil and rules for ~50
+crops; **outside India it does not use the India-trained models or district statistics** (it says so) but does use the country's FAOSTAT crop areas, so treat it as a first filter.
+Irrigation advice needs per-crop water coefficients, available for the annual crops in the catalogue; tree crops say so instead of guessing.
+Not yet worldwide: the support-centre directory and organisation pages are still India-only, UI languages are Indian languages,
+and weather alerts are labelled as forecasts, not official warnings, everywhere.
+
+## Crop Advisor accuracy (worldwide benchmark)
+
+Run `python -m ml.benchmark_data && python -m ml.crop_benchmark` (from `backend/`; uses cached NASA POWER climate). It scores the rule
+engine on 45 well-known farming regions (the crops listed for each come from general agronomic knowledge, not a dataset: a sanity benchmark,
+not ground truth) and on 517 Indian districts (actual crop-area statistics).
+
+| Measure | Rules only (before) | Now |
+|---|---|---|
+| World: any commonly grown crop in the top 5 | 56% | **93%** |
+| World: commonly grown crops found in the top 8 | 34–37% | **54%** |
+| World: implausible crops in the top 5 (per location) | 0.04 | 0.04 |
+| India, rules-only: district's top-3 crops found in top 5 | 16% | 48% (the shipped India blend also uses the trained models) |
+
+What changed (the table above is the earlier, pre-FAOSTAT run; the country prior is described in the Crop Advisor section): a crop-prevalence prior (approximate world harvested area, recalled; now blended with the country's FAOSTAT shares),
+a variety limit (at most 3 staples and 2 of any other kind in the top 5, so cocoa, coffee, olives and grapes are not crowded out),
+frost-tolerance and winter-chill rules for fruit (a mango needs warm winters, an apple needs cold weeks), 17 more fruit/nut/staple
+crops, and a separate "fruit and nut crops that could also do well here" list. Settings were chosen on the benchmark with the
+locations split into two halves, but with only 45 locations the numbers are indicative. Known weaknesses: the 50 km climate grid
+blurs mountain sites (the Colombian coffee zone looks like cool wheat country), and the ranking still leans toward staples.
+
+Click any suggested crop for a detail view: overview, a step-by-step plan from ploughing to storage adapted to your sowing month and
+rainfall, and a short animated story (Asha the farmer and Kiran the adviser) that walks through each stage. The plan is general
+good practice: it names no pesticides and gives no doses or fertiliser amounts.
+
+## Weather accuracy (checked against weather stations)
+
+`python -m ml.weather_backtest` (from `backend/`) compares forecasts made 1, 2 and 3 days ahead with what 42 airport weather stations (18 in
+India, 24 elsewhere) actually measured over 60 days. Station reports come from the Iowa Environmental Mesonet archive and past forecasts from
+Open-Meteo's previous-runs API; results are in `ml/artifacts/weather_backtest.json`. Mean absolute error, 1 day ahead:
+
+| | Single default model (before) | 4 models combined (now) |
+|---|---|---|
+| Hourly temperature, India / world | 1.25 / 1.39 °C | **1.06 / 1.24 °C** |
+| Day's high, India / world | 0.99 / 1.29 °C | **0.93 / 1.04 °C** |
+| Day's low, India / world | 1.14 / 1.28 °C | **0.93 / 1.23 °C** |
+| Hourly humidity, India / world | 6.6 / 8.0 points | **6.3 / 6.7 points** |
+| Hourly wind, India / world | 3.8 / 5.1 km/h | **3.3 / 4.3 km/h** |
+| Day's strongest wind, all stations | 7.4 km/h | **6.2 km/h** |
+
+So the forecast days now use the mean of ECMWF, GFS, ICON and GEM for temperature, their median for humidity and the average of each model's
+daily peak for wind (`combine_forecast_hours` in `backend/app/providers/weather.py`). **Not changed, because not checked:** rain amounts,
+rain chance and evapotranspiration still come from one model (airport reports do not record rain reliably outside the US).
+**Tried and rejected:** correcting forecasts with a nearby station's recent errors. At the station itself it cut the temperature error to
+0.83 °C, but applied to a second station 15–60 km away it made temperature and wind worse (1.14 → 1.22 °C, 3.8 → 4.4 km/h), so it is not
+used for farms. The check covers one 60-day period (September–November) at airports, which are flatter and more open than many farms.
+
+## Soil test and the Crop Advisor
+
+The **Soil Test** page (sidebar) takes the results of a lab report or Soil Health Card per field: pH, salts (EC), organic carbon, N, P, K, S, Zn, Fe,
+Mn, Cu, B and the soil type. Results can be deleted. The Crop Advisor uses the farm's newest test (`backend/app/reference/crop_soil.py`):
+- **pH, salts and soil type change the score**: a crop whose comfortable pH range or salt tolerance does not fit the soil is scored lower
+  (and says why); a salt-sensitive crop is penalised more per dS/m than a tolerant one.
+- **Nutrients (N, P, K, organic carbon, zinc...) only add notes** because they can be topped up; legumes are not marked down for low nitrogen.
+  No fertiliser product or amount is ever suggested: the notes send the farmer to a soil lab or KVK.
+- The pH ranges and salt thresholds are approximate values written from general agronomy knowledge (FAO-style), not downloaded; the effect on
+  ranking is covered by unit tests but has **not** been benchmarked against real yields.
+
+## Help & Experts directory
+
+Starts with 16 public institutions (state agricultural universities, ICAR institutes, the Kisan Call Centre number, the KVK and Soil Health Card portals):
+name, type, town, approximate location and official website only, all marked **not yet verified** (`backend/app/reference/centres_seed.py`).
+No phone numbers, e-mails or street addresses were invented (the Kisan Call Centre number is the one exception, written from memory: verify it). A directory admin should verify records
+from the official source and add KVKs, soil labs and plant clinics per district. The page follows the selected farm's state, district and coordinates.
+
+## Farm assistant (chatbot)
+
+A chat button on every signed-in page opens the farm assistant (Claude, `claude-opus-5-5`, low effort, with server-side
+refusal fallbacks). It answers in the user's language and looks things up with read-only tools that run with the
+user's own permissions: farms and fields, soil tests, weather, irrigation advice, crop recommendations, plant cases and
+verified help centres. It never prescribes pesticides or doses, and it cannot change data. Questions are metered per plan
+(Free 20/month, Plus 200, Pro 500, FPO 1,000) and only answered questions count.
+
+To enable it, set `AGRIMIND_ANTHROPIC_API_KEY` in `backend/.env` (or `ANTHROPIC_API_KEY`, or sign in with `ant auth login`)
+and restart the backend. Without a key the widget explains that it isn't set up.
+
+## Market prices, Buy inputs and languages
+
+* **Market prices** (`/market`): daily mandi prices from data.gov.in, INR per quintal. Register there for a free API key and set
+  `AGRIMIND_DATA_GOV_API_KEY` in `backend/.env`. Without it the public sample key is used, which is usually rate limited, so the page may
+  stay empty. The feed has no history, so trends build up from the days this server has been running. No price forecast.
+* **Buy inputs** (`/shop`): sellers apply and an admin approves them (Admin → Shop). Cash on delivery only; AgriMind handles no money.
+  Pesticides are refused by a name filter, which is not exhaustive: review listings. Get legal advice on e-commerce, tax and dealer
+  licensing before launch.
+* **Languages**: about 145, machine-translated by Gemini on first use and then saved. Numbers cannot change, but meaning can shift and
+  has not been reviewed by speakers. Admin screens are not translated. Names, messages and contact details are not sent; other
+  free text a user typed may be, if it is shown outside those marked places. Free-tier limits can leave some text in English.
+
+## Deliberate limitations (read before launch)
+
+- **Plant Doctor: a trained leaf model plus a general-purpose AI reader.** A DINOv2-based classifier trained on PlantVillage,
+  PlantDoc and PlantSeg runs on every check for the crops it covers (rice, wheat, maize, tomato, potato, soybean, banana).
+  Measured on held-out photos: **96.5%** on lab photos but **74%** (PlantSeg) and **58%** (PlantDoc) on field photos, rising to
+  84% / 70% when the farmer's crop is known; when it says it is confident (p ≥ 0.79) it was right 97% / 92% of the time. Below
+  that, its guess is not shown as a result. With an Anthropic API key, Claude also reads the photo and adds *possible* causes
+  (never percentages, never pesticides or doses); if the two disagree the case goes to an expert. Not yet validated on Indian
+  farm photos and not valid for severity. Full report and weak spots: `backend/ml/plant/REPORT.md`; model card with licences
+  in Admin → AI. **PlantSeg is CC BY-NC — get permission or retrain without it before commercial use.**
+  Retrain: `python -m ml.plant.prepare && python -m ml.plant.features --backbone dinov2_vits14 && python -m ml.plant.train && python -m ml.plant.export`
+  (CPU-only, about 2 h; raw downloads go to the git-ignored `backend/ml/plant/data/`).
+- **Support-centre directory starts empty** — the PRD forbids fabricated contacts. Admins must add records from
+  official sources and verify them.
+- **Not yet built (later stages):** market/mandi prices, yield prediction, livestock, inventory, marketplace, assistant
+  actions that change data (e.g. creating tasks after confirmation), push/WhatsApp notifications, React Native apps.
+- **Infrastructure for production:** SQLite + in-process job pool + in-memory rate limiter are used locally. For
+  production switch to PostgreSQL/PostGIS (`docker-compose.yml`), Celery/RQ workers and a Redis rate limiter, generate
+  Alembic migrations (schema is currently created with `create_all` in development), use S3-compatible storage, a
+  secret manager, TLS, backups and monitoring.
+- **Providers to license/configure:** commercial weather licence (Open-Meteo free tier is non-commercial), DLT-registered
+  SMS gateway, SMTP, Razorpay keys, Google OAuth.
+- Terms and privacy pages are placeholders pending legal review (DPDP Act 2023, consumer protection, e-commerce, tax).
+- Plan prices are illustrative and editable in the admin console.
+
+## Layout
+
+```
+backend/app/core       config, database, security, RBAC, audit chain, CSRF/rate limiting, events, jobs
+backend/app/models     SQLAlchemy models by domain
+backend/app/modules    API modules (auth, account, farms, crop_health, experts, directory, environment, billing, ...)
+backend/app/providers  swappable adapters: email/SMS, storage, weather, payments
+backend/app/ai         vision inference interface + image quality checks
+backend/tests          pytest suite
+frontend/src           React app (pages/, components/, lib/)
+```

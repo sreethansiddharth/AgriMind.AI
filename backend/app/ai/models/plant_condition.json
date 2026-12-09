@@ -1,0 +1,634 @@
+{
+ "name": "plant-condition",
+ "backbone": "DINOv2 ViT-S/14 (frozen, Meta, Apache-2.0) + logistic-regression head",
+ "input_size": 224,
+ "classes": [
+  "apple__black_rot",
+  "apple__healthy",
+  "apple__mosaic_virus",
+  "apple__rust",
+  "apple__scab",
+  "banana__anthracnose",
+  "banana__black_leaf_streak",
+  "banana__bunchy_top",
+  "banana__cigar_end_rot",
+  "banana__cordana_leaf_spot",
+  "banana__panama_disease",
+  "basil__downy_mildew",
+  "bean__halo_blight",
+  "bean__mosaic_virus",
+  "bean__rust",
+  "bell_pepper__bacterial_spot",
+  "bell_pepper__blossom_end_rot",
+  "bell_pepper__frogeye_leaf_spot",
+  "bell_pepper__healthy",
+  "bell_pepper__powdery_mildew",
+  "blueberry__anthracnose",
+  "blueberry__botrytis_blight",
+  "blueberry__healthy",
+  "blueberry__leaf_scorch",
+  "blueberry__mummy_berry",
+  "blueberry__rust",
+  "broccoli__alternaria_leaf_spot",
+  "broccoli__downy_mildew",
+  "cabbage__alternaria_leaf_spot",
+  "cabbage__black_rot",
+  "cabbage__downy_mildew",
+  "carrot__alternaria_leaf_blight",
+  "carrot__cavity_spot",
+  "carrot__cercospora_leaf_blight",
+  "cauliflower__alternaria_leaf_spot",
+  "cauliflower__bacterial_soft_rot",
+  "celery__early_blight",
+  "cherry__healthy",
+  "cherry__leaf_spot",
+  "cherry__powdery_mildew",
+  "citrus__canker",
+  "citrus__greening",
+  "coffee__berry_blotch",
+  "coffee__rust",
+  "cucumber__angular_leaf_spot",
+  "cucumber__bacterial_wilt",
+  "cucumber__powdery_mildew",
+  "eggplant__cercospora_leaf_spot",
+  "eggplant__phomopsis_fruit_rot",
+  "eggplant__phytophthora_blight",
+  "garlic__leaf_blight",
+  "garlic__rust",
+  "ginger__leaf_spot",
+  "ginger__sheath_blight",
+  "grape__black_rot",
+  "grape__downy_mildew",
+  "grape__esca",
+  "grape__healthy",
+  "grape__leaf_blight",
+  "grape__leaf_spot",
+  "grape__leafroll_disease",
+  "lettuce__downy_mildew",
+  "lettuce__mosaic_virus",
+  "maize__gray_leaf_spot",
+  "maize__healthy",
+  "maize__northern_leaf_blight",
+  "maize__rust",
+  "maize__smut",
+  "maple__tar_spot",
+  "peach__bacterial_spot",
+  "peach__brown_rot",
+  "peach__healthy",
+  "peach__leaf_curl",
+  "peach__scab",
+  "plum__brown_rot",
+  "plum__pocket_disease",
+  "plum__pox_virus",
+  "potato__early_blight",
+  "potato__healthy",
+  "potato__late_blight",
+  "raspberry__fire_blight",
+  "raspberry__gray_mold",
+  "raspberry__healthy",
+  "raspberry__rust",
+  "rice__blast",
+  "rice__sheath_blight",
+  "soybean__bacterial_blight",
+  "soybean__brown_spot",
+  "soybean__downy_mildew",
+  "soybean__frogeye_leaf_spot",
+  "soybean__healthy",
+  "soybean__mosaic_virus",
+  "soybean__rust",
+  "squash__powdery_mildew",
+  "strawberry__anthracnose",
+  "strawberry__healthy",
+  "strawberry__leaf_scorch",
+  "tobacco__blue_mold",
+  "tobacco__brown_spot",
+  "tobacco__frogeye_leaf_spot",
+  "tobacco__mosaic_virus",
+  "tomato__bacterial_leaf_spot",
+  "tomato__bacterial_spot",
+  "tomato__early_blight",
+  "tomato__healthy",
+  "tomato__late_blight",
+  "tomato__leaf_mold",
+  "tomato__mosaic_virus",
+  "tomato__septoria_leaf_spot",
+  "tomato__spider_mites",
+  "tomato__target_spot",
+  "tomato__yellow_leaf_curl_virus",
+  "wheat__bacterial_leaf_streak_black_chaff",
+  "wheat__head_scab",
+  "wheat__loose_smut",
+  "wheat__powdery_mildew",
+  "wheat__rust",
+  "wheat__septoria_leaf_spot",
+  "zucchini__bacterial_wilt",
+  "zucchini__downy_mildew",
+  "zucchini__mosaic_virus",
+  "zucchini__powdery_mildew"
+ ],
+ "confidence_threshold": 0.7900000214576721,
+ "temperature": 1.0140995979309082,
+ "evaluation": {
+  "backbone": "dinov2_vits14",
+  "C": 0.03,
+  "temperature": 1.014,
+  "confidence_threshold": 0.79,
+  "classes": 122,
+  "unsupported_classes": {
+   "broccoli__ring_spot": 7,
+   "celery__anthracnose": 7,
+   "coffee__black_rot": 2,
+   "coffee__brown_eye_spot": 11,
+   "peach__anthracnose": 6,
+   "peach__rust": 4,
+   "plum__bacterial_spot": 6,
+   "plum__rust": 11,
+   "raspberry__leaf_spot": 8
+  },
+  "train_images": 15514,
+  "test": {
+   "plantdoc": {
+    "n": 236,
+    "accuracy": 0.581,
+    "accuracy_ci95": [
+     0.521,
+     0.644
+    ],
+    "macro_f1": 0.602,
+    "crop_conditioned_accuracy": 0.695,
+    "crop_only_accuracy": 0.826,
+    "ece": 0.057,
+    "top3": 0.869,
+    "ece_before_calibration": 0.062,
+    "at_threshold": {
+     "coverage": 0.301,
+     "precision": 0.873
+    },
+    "images_in_unsupported_classes_excluded": 0,
+    "worst_classes": {
+     "tomato__mosaic_virus": {
+      "n": 10,
+      "recall": 0.1
+     },
+     "tomato__bacterial_spot": {
+      "n": 9,
+      "recall": 0.11
+     },
+     "grape__black_rot": {
+      "n": 8,
+      "recall": 0.25
+     },
+     "tomato__healthy": {
+      "n": 8,
+      "recall": 0.25
+     },
+     "squash__powdery_mildew": {
+      "n": 6,
+      "recall": 0.33
+     },
+     "potato__late_blight": {
+      "n": 8,
+      "recall": 0.38
+     },
+     "maize__northern_leaf_blight": {
+      "n": 12,
+      "recall": 0.42
+     },
+     "tomato__septoria_leaf_spot": {
+      "n": 11,
+      "recall": 0.45
+     }
+    },
+    "top_confusions": [
+     {
+      "true": "maize__northern_leaf_blight",
+      "predicted": "maize__gray_leaf_spot",
+      "count": 6
+     },
+     {
+      "true": "potato__early_blight",
+      "predicted": "potato__late_blight",
+      "count": 3
+     },
+     {
+      "true": "potato__late_blight",
+      "predicted": "potato__early_blight",
+      "count": 3
+     },
+     {
+      "true": "tomato__late_blight",
+      "predicted": "tomato__early_blight",
+      "count": 3
+     },
+     {
+      "true": "grape__black_rot",
+      "predicted": "grape__downy_mildew",
+      "count": 3
+     },
+     {
+      "true": "grape__black_rot",
+      "predicted": "grape__leaf_spot",
+      "count": 3
+     },
+     {
+      "true": "apple__scab",
+      "predicted": "apple__rust",
+      "count": 2
+     },
+     {
+      "true": "apple__healthy",
+      "predicted": "apple__rust",
+      "count": 2
+     }
+    ]
+   },
+   "plantseg": {
+    "n": 1540,
+    "accuracy": 0.738,
+    "accuracy_ci95": [
+     0.718,
+     0.759
+    ],
+    "macro_f1": 0.705,
+    "crop_conditioned_accuracy": 0.844,
+    "crop_only_accuracy": 0.864,
+    "ece": 0.026,
+    "top3": 0.916,
+    "ece_before_calibration": 0.028,
+    "at_threshold": {
+     "coverage": 0.49,
+     "precision": 0.92
+    },
+    "images_in_unsupported_classes_excluded": 21,
+    "worst_classes": {
+     "bell_pepper__frogeye_leaf_spot": {
+      "n": 5,
+      "recall": 0.0
+     },
+     "zucchini__downy_mildew": {
+      "n": 5,
+      "recall": 0.2
+     },
+     "wheat__bacterial_leaf_streak_black_chaff": {
+      "n": 19,
+      "recall": 0.21
+     },
+     "cabbage__alternaria_leaf_spot": {
+      "n": 9,
+      "recall": 0.22
+     },
+     "bean__mosaic_virus": {
+      "n": 10,
+      "recall": 0.3
+     },
+     "eggplant__cercospora_leaf_spot": {
+      "n": 6,
+      "recall": 0.33
+     },
+     "tomato__mosaic_virus": {
+      "n": 9,
+      "recall": 0.33
+     },
+     "tomato__bacterial_leaf_spot": {
+      "n": 17,
+      "recall": 0.35
+     }
+    },
+    "top_confusions": [
+     {
+      "true": "squash__powdery_mildew",
+      "predicted": "zucchini__powdery_mildew",
+      "count": 16
+     },
+     {
+      "true": "apple__scab",
+      "predicted": "apple__black_rot",
+      "count": 7
+     },
+     {
+      "true": "zucchini__powdery_mildew",
+      "predicted": "squash__powdery_mildew",
+      "count": 7
+     },
+     {
+      "true": "maize__gray_leaf_spot",
+      "predicted": "maize__northern_leaf_blight",
+      "count": 6
+     },
+     {
+      "true": "rice__sheath_blight",
+      "predicted": "ginger__sheath_blight",
+      "count": 6
+     },
+     {
+      "true": "tomato__bacterial_leaf_spot",
+      "predicted": "tomato__septoria_leaf_spot",
+      "count": 6
+     },
+     {
+      "true": "bean__mosaic_virus",
+      "predicted": "soybean__mosaic_virus",
+      "count": 5
+     },
+     {
+      "true": "ginger__sheath_blight",
+      "predicted": "rice__sheath_blight",
+      "count": 5
+     }
+    ]
+   },
+   "plantvillage": {
+    "n": 2245,
+    "accuracy": 0.965,
+    "accuracy_ci95": [
+     0.956,
+     0.972
+    ],
+    "macro_f1": 0.965,
+    "crop_conditioned_accuracy": 0.967,
+    "crop_only_accuracy": 0.997,
+    "ece": 0.08,
+    "top3": 0.998,
+    "ece_before_calibration": 0.077,
+    "at_threshold": {
+     "coverage": 0.824,
+     "precision": 0.998
+    },
+    "images_in_unsupported_classes_excluded": 0,
+    "worst_classes": {
+     "tomato__early_blight": {
+      "n": 60,
+      "recall": 0.8
+     },
+     "maize__northern_leaf_blight": {
+      "n": 60,
+      "recall": 0.83
+     },
+     "tomato__septoria_leaf_spot": {
+      "n": 60,
+      "recall": 0.85
+     },
+     "tomato__late_blight": {
+      "n": 60,
+      "recall": 0.87
+     },
+     "maize__gray_leaf_spot": {
+      "n": 60,
+      "recall": 0.88
+     },
+     "tomato__spider_mites": {
+      "n": 60,
+      "recall": 0.92
+     },
+     "potato__late_blight": {
+      "n": 60,
+      "recall": 0.93
+     },
+     "tomato__leaf_mold": {
+      "n": 60,
+      "recall": 0.93
+     }
+    },
+    "top_confusions": [
+     {
+      "true": "maize__gray_leaf_spot",
+      "predicted": "maize__northern_leaf_blight",
+      "count": 7
+     },
+     {
+      "true": "maize__northern_leaf_blight",
+      "predicted": "maize__gray_leaf_spot",
+      "count": 6
+     },
+     {
+      "true": "tomato__spider_mites",
+      "predicted": "tomato__target_spot",
+      "count": 5
+     },
+     {
+      "true": "tomato__early_blight",
+      "predicted": "tomato__septoria_leaf_spot",
+      "count": 4
+     },
+     {
+      "true": "tomato__late_blight",
+      "predicted": "tomato__early_blight",
+      "count": 4
+     },
+     {
+      "true": "tomato__septoria_leaf_spot",
+      "predicted": "tomato__target_spot",
+      "count": 4
+     },
+     {
+      "true": "maize__northern_leaf_blight",
+      "predicted": "maize__rust",
+      "count": 3
+     },
+     {
+      "true": "grape__black_rot",
+      "predicted": "grape__esca",
+      "count": 3
+     }
+    ]
+   }
+  },
+  "ablation_lab_only": {
+   "plantvillage": {
+    "accuracy_on_covered_classes": 0.974,
+    "n": 2245
+   },
+   "plantdoc": {
+    "accuracy_on_covered_classes": 0.381,
+    "n": 236
+   },
+   "plantseg": {
+    "accuracy_on_covered_classes": 0.343,
+    "n": 361
+   }
+  },
+  "background_photos": {
+   "n": 300,
+   "mean_confidence": 0.239,
+   "share_above_threshold": 0.0,
+   "plantdoc_test_mean_confidence": 0.638
+  },
+  "within_crop_confidence_bins": {
+   "note": "Field photos (PlantDoc + PlantSeg test) when the farmer's crop is known: how often the top answer was right at each confidence level.",
+   "bins": [
+    {
+     "min": 0.79,
+     "max": 1.0,
+     "n": 1194,
+     "share_of_photos": 0.672,
+     "accuracy": 0.949
+    },
+    {
+     "min": 0.65,
+     "max": 0.79,
+     "n": 214,
+     "share_of_photos": 0.12,
+     "accuracy": 0.734
+    },
+    {
+     "min": 0.5,
+     "max": 0.65,
+     "n": 221,
+     "share_of_photos": 0.124,
+     "accuracy": 0.525
+    },
+    {
+     "min": 0.3,
+     "max": 0.5,
+     "n": 139,
+     "share_of_photos": 0.078,
+     "accuracy": 0.41
+    }
+   ]
+  }
+ },
+ "merge_notes": [
+  "PlantDoc 'Bell_pepper leaf spot' is merged with PlantVillage/PlantSeg bell-pepper 'bacterial spot' (the usual cause of leaf spot in pepper).",
+  "PlantDoc plain '<crop> leaf' folders are treated as healthy leaves.",
+  "All rust variants of a crop (common/corn/apple/leaf/stripe/yellow rust) are one 'rust' class per crop.",
+  "PlantDoc 'Corn leaf blight' is treated as northern corn leaf blight.",
+  "PlantVillage 'Orange' = citrus. 'Corn' = maize. PlantSeg 'Zucchini' stays separate from 'Squash'."
+ ],
+ "produce": {
+  "names": [
+   "apple",
+   "banana",
+   "beetroot",
+   "bell pepper",
+   "cabbage",
+   "capsicum",
+   "carrot",
+   "cauliflower",
+   "chilli pepper",
+   "corn",
+   "cucumber",
+   "eggplant",
+   "garlic",
+   "ginger",
+   "grapes",
+   "jalepeno",
+   "kiwi",
+   "lemon",
+   "lettuce",
+   "mango",
+   "onion",
+   "orange",
+   "paprika",
+   "pear",
+   "peas",
+   "pineapple",
+   "pomegranate",
+   "potato",
+   "raddish",
+   "soy beans",
+   "spinach",
+   "sweetcorn",
+   "sweetpotato",
+   "tomato",
+   "turnip",
+   "watermelon"
+  ],
+  "confidence_threshold": 0.8100000023841858,
+  "evaluation": {
+   "dataset": "Nattakarn/fruit-and-vegetable-image-recognition (Hugging Face)",
+   "classes": 36,
+   "train": 2119,
+   "test": 623,
+   "C": 0.01,
+   "temperature": 0.635,
+   "confidence_threshold": 0.81,
+   "test_accuracy": 0.912,
+   "test_accuracy_ci95": [
+    0.888,
+    0.933
+   ],
+   "macro_f1": 0.905,
+   "top3": 0.984,
+   "at_threshold": {
+    "coverage": 0.82,
+    "precision": 0.977
+   },
+   "top_confusions": [
+    {
+     "true": "corn",
+     "predicted": "sweetcorn",
+     "count": 9
+    },
+    {
+     "true": "capsicum",
+     "predicted": "bell pepper",
+     "count": 5
+    },
+    {
+     "true": "potato",
+     "predicted": "sweetpotato",
+     "count": 3
+    },
+    {
+     "true": "orange",
+     "predicted": "lemon",
+     "count": 3
+    },
+    {
+     "true": "turnip",
+     "predicted": "beetroot",
+     "count": 2
+    },
+    {
+     "true": "paprika",
+     "predicted": "capsicum",
+     "count": 2
+    },
+    {
+     "true": "raddish",
+     "predicted": "turnip",
+     "count": 2
+    },
+    {
+     "true": "bell pepper",
+     "predicted": "capsicum",
+     "count": 2
+    }
+   ]
+  },
+  "licence_note": "Nattakarn/fruit-and-vegetable-image-recognition on Hugging Face: check the dataset card licence before commercial use.",
+  "use": "Informational only. Trained on produce photos; on real leaf photos it confidently names some produce for about 24-27% of them, so it is never used to block, re-label or veto a photo. Accuracy on its own test photos does not carry over to leaves or farm scenes.",
+  "leaf_photo_false_confident_rate": {
+   "plantdoc": 0.242,
+   "plantseg": 0.275,
+   "plantvillage": 0.103
+  }
+ },
+ "data": [
+  {
+   "name": "PlantVillage (TFDS plant_village, unaugmented)",
+   "kind": "lab photos",
+   "license": "CC0 on TFDS/Mendeley; some Kaggle mirrors say CC BY-NC-SA - confirm before commercial use"
+  },
+  {
+   "name": "PlantDoc",
+   "kind": "internet field photos",
+   "license": "CC BY 4.0"
+  },
+  {
+   "name": "PlantSeg (Scientific Data 2025)",
+   "kind": "in-the-wild field photos",
+   "license": "CC BY-NC 4.0 - NON-COMMERCIAL; retrain without it or obtain permission before selling"
+  }
+ ],
+ "not_used": {
+  "new-plant-diseases-dataset (Kaggle)": "augmented copy of PlantVillage; near-duplicates leak across train/validation",
+  "fieldplant (Roboflow)": "needs an account/API key",
+  "indoor-plant-disease-detection": "houseplants, not crops"
+ },
+ "limitations": [
+  "Trained on leaf photos of the listed crop/condition pairs only; any other disease is forced into the nearest listed one, so low confidence means 'not sure', not 'healthy'.",
+  "Lab (PlantVillage) accuracy is far higher than field accuracy; use the field numbers (PlantDoc/PlantSeg) as the realistic expectation.",
+  "Crops with no 'healthy' class in the training data cannot be reported healthy."
+ ]
+}

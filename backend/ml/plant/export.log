@@ -1,0 +1,25 @@
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\swiglu_ffn.py:51: UserWarning: xFormers is not available (SwiGLU)
+  warnings.warn("xFormers is not available (SwiGLU)")
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\attention.py:33: UserWarning: xFormers is not available (Attention)
+  warnings.warn("xFormers is not available (Attention)")
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\block.py:40: UserWarning: xFormers is not available (Block)
+  warnings.warn("xFormers is not available (Block)")
+C:\Users\sreet\Downloads\AgriMindAI\backend\ml\plant\export.py:56: DeprecationWarning: You are using the legacy TorchScript-based ONNX export. Starting in PyTorch 2.9, the new torch.export-based ONNX exporter has become the default. Learn more about the new export logic: https://docs.pytorch.org/docs/stable/onnx_export.html. For exporting control flow: https://pytorch.org/tutorials/beginner/onnx/export_control_flow_model_to_onnx_tutorial.html
+  torch.onnx.export(model, x, str(path), input_names=["image"], output_names=["probs", "produce_probs"], dynamic_axes={"image": {0: "n"}, "probs": {0: "n"}, "produce_probs": {0: "n"}}, opset_version=17, dynamo=False)
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\patch_embed.py:72: TracerWarning: Converting a tensor to a Python boolean might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+  assert H % patch_H == 0, f"Input image height {H} is not a multiple of patch height {patch_H}"
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\layers\patch_embed.py:73: TracerWarning: Converting a tensor to a Python boolean might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+  assert W % patch_W == 0, f"Input image width {W} is not a multiple of patch width: {patch_W}"
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\models\vision_transformer.py:186: TracerWarning: Converting a tensor to a Python boolean might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+  if npatch == N and w == h:
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\models\vision_transformer.py:194: TracerWarning: Converting a tensor to a Python float might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+  M = int(math.sqrt(N))  # Recover the number of patches in each dimension
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\models\vision_transformer.py:195: TracerWarning: Converting a tensor to a Python boolean might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+  assert N == M * M
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\models\vision_transformer.py:200: TracerWarning: Converting a tensor to a Python float might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+  sx = float(w0 + self.interpolate_offset) / M
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\models\vision_transformer.py:201: TracerWarning: Converting a tensor to a Python float might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+  sy = float(h0 + self.interpolate_offset) / M
+C:\Users\sreet/.cache\torch\hub\facebookresearch_dinov2_main\dinov2\models\vision_transformer.py:212: TracerWarning: Converting a tensor to a Python boolean might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+  assert (w0, h0) == patch_pos_embed.shape[-2:]
+exported C:\Users\sreet\Downloads\AgriMindAI\backend\app\ai\models\plant_condition.onnx (89 MB), 122 classes; ONNX matches PyTorch
