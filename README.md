@@ -29,8 +29,9 @@ npm run dev
 - **Bootstrap admin:** `admin@agrimind.local` / `ChangeMe!Admin2026`. Admin pages require two-factor
   authentication: sign in → Account → Security → set up 2FA, then open Admin.
 - **Payments** use a dev simulator that sends a *signed webhook* through the real verification path.
-- **Tests:** `cd backend && .venv/Scripts/python -m pytest` (87 tests: auth, RBAC/tenant isolation, MFA/admin,
-  audit-chain tampering, billing webhooks/idempotency, uploads, Plant Doctor, escalation, irrigation, soil, crop advisor, assistant).
+- **Tests:** `cd backend && .venv/Scripts/python -m pytest` (more than 200 tests: auth, RBAC/tenant isolation, MFA/admin,
+  audit-chain tampering, billing webhooks/idempotency (skipped while billing is switched off), uploads, Plant Doctor, escalation, irrigation, soil, crop advisor, assistant,
+  shop, market, production safety check). The last full run was 233 passed and 9 skipped.
 
 ## What is built
 
@@ -44,11 +45,11 @@ npm run dev
 | Weather & alerts (§5.6) | Open-Meteo adapter with caching and graceful degradation; forecast-derived alerts clearly labelled as *not* official IMD warnings |
 | Irrigation (§5.3) | FAO-56 water balance (Kc × ET₀, effective rain, soil TAW/RAW, rain forecast); shows inputs, confidence and missing data; amounts only when data supports them |
 | Soil (§5.7) | Soil-test records, Soil-Health-Card-style interpretation in plain language, trends |
-| Billing (§7, §8) | Configurable plans/entitlements/limits, usage metering, checkout, verified+idempotent webhooks, GST invoices, failed payment grace period, cancel at period end, refunds, organisation plans |
+| Billing (§7, §8) | **Switched off on purpose:** the code is written but its router is commented out in `backend/app/main.py` and the web page is hidden, so every signed-in user gets every feature with no limits. When on: configurable plans/entitlements/limits, usage metering, checkout, verified+idempotent webhooks, GST invoices, failed payment grace period, cancel at period end, refunds, organisation plans |
 | Organisations (§2.4) | Create org, consent-based invitations, farmer-controlled farm sharing, aggregate dashboard, org audit view |
 | Admin console (§15) | Metrics, users (suspend/roles), directory, experts, case oversight, plans, payments/refunds, model versions (activate/rollback), knowledge sources & guidance approval, feedback review, privacy requests, support tickets, audit log search + hash-chain verification; every action needs a reason |
 | Privacy (§10.2) | Granular consent ledger, data export, account deletion with retention exceptions, model-training opt-in per case |
-| Web app (§10.4) | Mobile-first, large touch targets, English/Hindi UI, empty/loading/error states, PWA manifest |
+| Web app (§10.4) | Mobile-first, large touch targets, English/Hindi UI (about 148 languages through machine translation, see below), empty/loading/error states, PWA manifest |
 
 ## Crop Advisor — location, region data and what feeds it
 
@@ -137,8 +138,8 @@ The lists are common choices per agro-ecological region (`backend/app/reference/
 estimates soil from SoilGrids (global). The Crop Advisor works anywhere using NASA POWER climate, SoilGrids soil and rules for ~50
 crops; **outside India it does not use the India-trained models or district statistics** (it says so) but does use the country's FAOSTAT crop areas, so treat it as a first filter.
 Irrigation advice needs per-crop water coefficients, available for the annual crops in the catalogue; tree crops say so instead of guessing.
-Not yet worldwide: the support-centre directory and organisation pages are still India-only, UI languages are Indian languages,
-and weather alerts are labelled as forecasts, not official warnings, everywhere.
+Not yet worldwide: the support-centre directory and organisation pages are still India-only, and weather alerts are labelled as forecasts, not official warnings, everywhere.
+The app is offered in about 148 languages through machine translation (see "Market prices, Buy inputs and languages"); the translations have not been reviewed by speakers.
 
 ## Crop Advisor accuracy (worldwide benchmark)
 
@@ -206,14 +207,16 @@ from the official source and add KVKs, soil labs and plant clinics per district.
 
 ## Farm assistant (chatbot)
 
-A chat button on every signed-in page opens the farm assistant (Claude, `claude-opus-5-5`, low effort, with server-side
-refusal fallbacks). It answers in the user's language and looks things up with read-only tools that run with the
+A chat button on every signed-in page opens the farm assistant. The server picks the first one available (`ai_provider` in
+`backend/app/modules/assistant.py`): Claude (`claude-opus-5-5`, low effort, with server-side refusal fallbacks) when an Anthropic key is set,
+else Gemini when a Google AI Studio key is set, else a basic offline helper that answers from the user's own data with fixed rules. It answers in the user's language and looks things up with read-only tools that run with the
 user's own permissions: farms and fields, soil tests, weather, irrigation advice, crop recommendations, plant cases and
 verified help centres. It never prescribes pesticides or doses, and it cannot change data. Questions are metered per plan
-(Free 20/month, Plus 200, Pro 500, FPO 1,000) and only answered questions count.
+(Free 20/month, Plus 200, Pro 500, FPO 1,000) and only answered questions count, but those counts apply only when billing is on;
+with billing switched off (the current setting) there is no limit.
 
 To enable it, set `AGRIMIND_ANTHROPIC_API_KEY` in `backend/.env` (or `ANTHROPIC_API_KEY`, or sign in with `ant auth login`)
-and restart the backend. Without a key the widget explains that it isn't set up.
+and restart the backend. To use Gemini instead, set `AGRIMIND_GEMINI_API_KEY` (or choose with `AGRIMIND_ASSISTANT_PROVIDER`: `auto`, `claude`, `gemini` or `basic`). With no key at all the basic helper answers.
 
 ## Market prices, Buy inputs and languages
 
@@ -223,9 +226,52 @@ and restart the backend. Without a key the widget explains that it isn't set up.
 * **Buy inputs** (`/shop`): sellers apply and an admin approves them (Admin → Shop). Cash on delivery only; AgriMind handles no money.
   Pesticides are refused by a name filter, which is not exhaustive: review listings. Get legal advice on e-commerce, tax and dealer
   licensing before launch.
-* **Languages**: about 145, machine-translated by Gemini on first use and then saved. Numbers cannot change, but meaning can shift and
+* **Languages**: about 148, machine-translated by Gemini on first use and then saved. Numbers cannot change, but meaning can shift and
   has not been reviewed by speakers. Admin screens are not translated. Names, messages and contact details are not sent; other
   free text a user typed may be, if it is shown outside those marked places. Free-tier limits can leave some text in English.
+
+## Before going live
+
+A checklist for the person deploying. Nothing here is done by the repository; the server only refuses to start unsafely (item 1).
+
+1. **Set `AGRIMIND_ENV=production`.** The server then refuses to start (the error names the settings, never their values) if any of these holds:
+   `AGRIMIND_SECRET_KEY` is the built-in one or shorter than 32 characters; `AGRIMIND_BOOTSTRAP_ADMIN_PASSWORD` is the built-in default;
+   `AGRIMIND_COOKIE_SECURE` is not `true`; `AGRIMIND_PAYMENT_WEBHOOK_SECRET` is the built-in default; `AGRIMIND_EMAIL_PROVIDER` is `dev_outbox`
+   (use `smtp`, with `AGRIMIND_SMTP_HOST`, `AGRIMIND_SMTP_USER`, `AGRIMIND_SMTP_PASSWORD`, `AGRIMIND_SMTP_FROM`). In production the API docs
+   (`/api/v1/docs`) and the OpenAPI file are switched off. Also set `AGRIMIND_FRONTEND_ORIGIN` to the real web address and `AGRIMIND_DATABASE_URL`.
+2. **HTTPS everywhere, and `AGRIMIND_COOKIE_SECURE=true`.** Sign-in cookies are then sent only over HTTPS, and the API adds
+   `Strict-Transport-Security`.
+3. **Response headers on the host that serves the web app.** The API already sends `X-Content-Type-Options`, `X-Frame-Options`,
+   `Referrer-Policy`, `Permissions-Policy` and a restrictive `Content-Security-Policy` (and HSTS when cookies are secure), but the static web app
+   is served by a different host. **To do on that host:** send its own strict `Content-Security-Policy` (allow the map tiles, the API and the
+   fonts and images the app uses, and test it before enforcing), `Strict-Transport-Security`, `X-Frame-Options` and `Referrer-Policy`.
+4. **Keep secrets in a secret manager, not in `backend/.env` on a server.** Settings that hold secrets: `AGRIMIND_SECRET_KEY`,
+   `AGRIMIND_BOOTSTRAP_ADMIN_PASSWORD`, `AGRIMIND_PAYMENT_WEBHOOK_SECRET`, `AGRIMIND_RAZORPAY_KEY_ID`, `AGRIMIND_RAZORPAY_KEY_SECRET`,
+   `AGRIMIND_SMTP_PASSWORD`, `AGRIMIND_GOOGLE_CLIENT_SECRET`, `AGRIMIND_GEMINI_API_KEY`, `AGRIMIND_CROP_GEMINI_API_KEY`,
+   `AGRIMIND_ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY`), `AGRIMIND_DATA_GOV_API_KEY`, `AGRIMIND_WEATHER_API_KEY`, and the password inside
+   `AGRIMIND_DATABASE_URL`. The Gemini key is sent in the `x-goog-api-key` header, not in the web address, so it does not appear in URL logs.
+5. **Backups.** Back up the database and the upload storage (`AGRIMIND_STORAGE_DIR`, or your S3-compatible store) on a schedule, and test a restore.
+6. **PostgreSQL migration.** The development database adds new columns itself; a production database does not. Add the column behind
+   single-use authenticator codes before starting this version (one authenticator code then works once):
+   `ALTER TABLE users ADD COLUMN mfa_last_step INTEGER;`
+7. **Rate limits and lockout counters are in memory.** They are per server process and reset when the server restarts. With more than one server
+   process, use a shared (Redis) limiter; otherwise each process counts on its own (also listed under limitations).
+8. **Library audit (December 2026).** Fixed: fastapi/starlette, python-multipart, pillow, pyjwt, pytest and maplibre-gl. Still open:
+   - `react-router` / `react-router-dom` 6.30.6 (4 advisories: open redirect through `Link`, `useNavigate` or `redirect()` with odd characters in the target,
+     slow matching in `matchPath`/`matchRoutes`, and server-side-rendering hydration, which does not apply to this single-page app). The fix exists only
+     in React Router 7, a separate migration. Until then never pass a user-supplied address to `navigate`, `Link` or `redirect`.
+   - `dnspython` 2.9.1, pulled in by `email-validator` and not pinned here; the fix is 2.9.2, so consider adding `dnspython>=2.9.2` to `backend/requirements.txt`.
+   - `setuptools` in the virtual environment: build tooling, not used by the running server.
+   - `torch` / `torchvision` could not be audited (local CPU builds). They are only for retraining the plant model and are not needed to run the server.
+   - `maplibre-gl` is declared as `^5.24.1` (the lockfile pins 5.24.1), so a fresh install without the lockfile could take a newer 5.x.
+
+   Re-run the scanners with `pip-audit -r backend/requirements.txt` and `npm audit --omit=dev` in `frontend/`. Do not add `--no-deps` to the first: it hides
+   transitive packages such as dnspython.
+9. **2-step verification policy.** Required for platform admins and support agents (admin routes need a 2-step-verified session), users with the
+   expert role, approved sellers (all seller routes) and organisation admins (organisation admin routes). Until set up, the server answers 403
+   `mfa_setup_required` (`mfa_required` on admin and organisation routes) and the web app sends them to the set-up page. It is optional for farmers,
+   who see a banner they can dismiss; it returns after 30 days. Each authenticator code works once. A sign-in from a new browser or device creates a
+   security notification and, when the address is verified, an email.
 
 ## Deliberate limitations (read before launch)
 
@@ -239,16 +285,16 @@ and restart the backend. Without a key the widget explains that it isn't set up.
   in Admin → AI. **PlantSeg is CC BY-NC — get permission or retrain without it before commercial use.**
   Retrain: `python -m ml.plant.prepare && python -m ml.plant.features --backbone dinov2_vits14 && python -m ml.plant.train && python -m ml.plant.export`
   (CPU-only, about 2 h; raw downloads go to the git-ignored `backend/ml/plant/data/`).
-- **Support-centre directory starts empty** — the PRD forbids fabricated contacts. Admins must add records from
-  official sources and verify them.
-- **Not yet built (later stages):** market/mandi prices, yield prediction, livestock, inventory, marketplace, assistant
+- **Support-centre directory is only a starter list** — 16 public institutions are seeded, all shown as *not yet verified*, and the PRD
+  forbids fabricated contacts. Admins must verify them and add more records from official sources (see "Help & Experts directory").
+- **Not yet built (later stages):** yield prediction, livestock, inventory, assistant
   actions that change data (e.g. creating tasks after confirmation), push/WhatsApp notifications, React Native apps.
 - **Infrastructure for production:** SQLite + in-process job pool + in-memory rate limiter are used locally. For
   production switch to PostgreSQL/PostGIS (`docker-compose.yml`), Celery/RQ workers and a Redis rate limiter, generate
   Alembic migrations (schema is currently created with `create_all` in development), use S3-compatible storage, a
   secret manager, TLS, backups and monitoring.
-  Production databases need the new column `users.mfa_last_step` (nullable integer; one authenticator code works once):
-  `ALTER TABLE users ADD COLUMN mfa_last_step INTEGER;`. The development database gets it automatically.
+  The new `users.mfa_last_step` column needs a manual migration on production databases (see "Before going live").
+- **Before going live:** see the checklist "Before going live" above.
 - **Providers to license/configure:** commercial weather licence (Open-Meteo free tier is non-commercial), DLT-registered
   SMS gateway, SMTP, Razorpay keys, Google OAuth.
 - Terms and privacy pages are placeholders pending legal review (DPDP Act 2023, consumer protection, e-commerce, tax).
