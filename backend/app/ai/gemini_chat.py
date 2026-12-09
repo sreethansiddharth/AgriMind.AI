@@ -62,7 +62,7 @@ def _post(payload: dict, models: list[str] | None = None) -> dict:
         for attempt in range(2):
             try:
                 with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
-                    resp = client.post(GEMINI_API_URL.format(model=model), params={"key": key}, json=payload)
+                    resp = client.post(GEMINI_API_URL.format(model=model), headers={"x-goog-api-key": key}, json=payload)
             except httpx.TimeoutException:
                 log.warning("Gemini model %s did not answer within %ss, trying the next one", model, REQUEST_TIMEOUT)
                 last = f"model {model} timed out"

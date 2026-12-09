@@ -123,7 +123,7 @@ class GeminiVisionModel(CropVisionModel):
             for attempt in range(3):
                 try:
                     with httpx.Client(timeout=45.0) as client:
-                        resp = client.post(url, params={"key": api_key}, json=payload)
+                        resp = client.post(url, headers={"x-goog-api-key": api_key}, json=payload)
                 except httpx.RequestError as e:
                     log.warning("Gemini network error on %s attempt %d: %s", cand, attempt + 1, e)
                     last_error = e

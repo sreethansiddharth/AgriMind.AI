@@ -109,7 +109,7 @@ Return strictly a valid JSON object matching this schema:
         for attempt in range(2):
             try:
                 with httpx.Client(timeout=12.0) as client:
-                    resp = client.post(url, params={"key": api_key}, json=payload)
+                    resp = client.post(url, headers={"x-goog-api-key": api_key}, json=payload)
             except httpx.RequestError as e:
                 log.warning("Gemini crop advisor network error on %s: %s", model, e)
                 time.sleep(1.0)
