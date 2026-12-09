@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { FarmScene, sceneTimeNow } from "../components/FarmHero";
 import { CropArt, DoctorArt, EmptyArt, HelpArt, SoilArt, StatArt } from "../components/FarmArt";
+import MfaNudge from "../components/MfaNudge";
 import { useToast } from "../components/Toast";
 import { Badge, Button, Card, ErrorNotice, Spinner, Stat, statusTone } from "../components/ui";
 import { api } from "../lib/api";
@@ -272,6 +273,7 @@ export default function Dashboard() {
           : undefined} />
 
       <div className="space-y-5">
+        <MfaNudge me={me} />
         <QuickActions />
 
         {d.farms.length === 0 ? (

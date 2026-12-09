@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bell, Building2, FlaskConical, Home, LifeBuoy, LogOut, Map, Microscope, PanelLeftClose, PanelLeftOpen, Shield, ShoppingCart, Sprout, Sparkles, Stethoscope, TrendingUp, User } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { hasRole, useMe, useSignOut } from "../lib/auth";
 import { useI18n } from "../lib/i18n";
@@ -63,11 +63,15 @@ export function AppLayout() {
   const { t } = useI18n();
   const signOut = useSignOut();
   const loc = useLocation();
+  const navigate = useNavigate();
   const unread = useQuery({ queryKey: ["notifications"], queryFn: () => api("/notifications"), refetchInterval: 60_000, enabled: !!me });
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   // The user's own names must never be translated or sent to the translator.
   const farms = useQuery({ queryKey: ["farms"], queryFn: () => api("/farms"), enabled: !!me });
   useEffect(() => { protect([me?.profile.display_name, me?.profile.display_name?.split(" ")[0], ...(farms.data?.items ?? []).map((f: any) => f.name)]); }, [me, farms.data]);
+  // Roles that must use 2-step verification are sent to set it up (never while loading, never on /account, so no loop).
+  const mustSetUp = !!me && me.mfa_required && !me.mfa_enabled;
+  useEffect(() => { if (mustSetUp && loc.pathname !== "/account") navigate("/account?tab=security&setup=1", { replace: true }); }, [mustSetUp, loc.pathname, navigate]);
   if (!me) return null;
   const isExpert = hasRole(me, "expert");
   const isAdmin = hasRole(me, "platform_admin") || hasRole(me, "support_agent");

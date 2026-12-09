@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import MfaNudge from "../components/MfaNudge";
 import { Badge, Button, Card, Checkbox, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Tabs, useAction } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { useMe, type Me } from "../lib/auth";
@@ -22,7 +23,7 @@ export default function Account() {
       <Tabs tabs={[{ id: "profile", label: "Profile" }, { id: "security", label: "Security" }, { id: "notifications", label: "Notifications" }, { id: "privacy", label: "Privacy & data" }]}
         value={tab} onChange={(t) => setParams({ tab: t })} />
       {tab === "profile" && <Profile me={me} />}
-      {tab === "security" && <Security me={me} />}
+      {tab === "security" && <Security me={me} setupPrompt={params.get("setup") === "1"} />}
       {tab === "notifications" && <NotificationPrefs me={me} />}
       {tab === "privacy" && <Privacy />}
     </>
@@ -97,7 +98,7 @@ function useStepUp() {
   return { guarded, prompt, ...action };
 }
 
-function Security({ me }: { me: Me }) {
+function Security({ me, setupPrompt }: { me: Me; setupPrompt: boolean }) {
   const qc = useQueryClient();
   const sessions = useQuery({ queryKey: ["sessions"], queryFn: () => api("/auth/sessions") });
   const [pw, setPw] = useState({ current_password: "", new_password: "" });
@@ -111,6 +112,8 @@ function Security({ me }: { me: Me }) {
   const refreshMe = () => qc.invalidateQueries({ queryKey: ["me"] });
   return (
     <div className="space-y-4">
+      {(setupPrompt || me.mfa_required) && !me.mfa_enabled && <Notice tone="warn" title="Your role needs 2-step verification. Set it up to continue." />}
+      <MfaNudge me={me} />
       <Card title="Two-factor authentication" actions={<Badge tone={me.mfa_enabled ? "green" : "gray"}>{me.mfa_enabled ? "On" : "Off"}</Badge>}>
         {me.mfa_required && !me.mfa_enabled && <div className="mb-3"><Notice tone="warn">Your role requires two-factor authentication for admin features.</Notice></div>}
         {codes ? (
