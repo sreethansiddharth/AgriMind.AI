@@ -13,6 +13,7 @@ from app.core.permissions import (
     FARM_ROLE_PERMISSIONS,
     ORG_ROLE_FARM_PERMISSIONS,
     ORG_ROLE_PERMISSIONS,
+    PRIVILEGED_ORG_ROLES,
     platform_permissions,
 )
 from app.core.security import decode_access_token
@@ -109,7 +110,8 @@ def farm_permissions(db: DbSession, user: User, farm: Farm) -> set[str]:
             OrganisationMember.user_id == user.id,
             OrganisationMember.status == "active",
         ))
-        if om:
+        # Organisation admins read linked farmers' data only with 2-step verification on.
+        if om and not (om.role in PRIVILEGED_ORG_ROLES and not user.mfa_enabled_at):
             perms |= ORG_ROLE_FARM_PERMISSIONS.get(om.role, set())
     return perms
 
@@ -129,7 +131,8 @@ def get_farm_for(db: DbSession, user: User, farm_id: uuid.UUID, perm: str) -> tu
 def accessible_farm_ids(db: DbSession, user: User, perm: str = "farm.read") -> list[uuid.UUID]:
     direct_roles = [r for r, p in FARM_ROLE_PERMISSIONS.items() if perm in p]
     ids = set(db.scalars(select(FarmMember.farm_id).where(FarmMember.user_id == user.id, FarmMember.role.in_(direct_roles))))
-    org_roles = [r for r, p in ORG_ROLE_FARM_PERMISSIONS.items() if perm in p]
+    org_roles = [r for r, p in ORG_ROLE_FARM_PERMISSIONS.items()
+                 if perm in p and (user.mfa_enabled_at or r not in PRIVILEGED_ORG_ROLES)]
     if org_roles:
         org_ids = list(db.scalars(select(OrganisationMember.organisation_id).where(
             OrganisationMember.user_id == user.id,

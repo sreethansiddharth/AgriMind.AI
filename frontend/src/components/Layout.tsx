@@ -73,6 +73,7 @@ export function AppLayout() {
   const mustSetUp = !!me && me.mfa_required && !me.mfa_enabled;
   useEffect(() => { if (mustSetUp && loc.pathname !== "/account") navigate("/account?tab=security&setup=1", { replace: true }); }, [mustSetUp, loc.pathname, navigate]);
   if (!me) return null;
+  if (mustSetUp && loc.pathname !== "/account") return null; // render nothing (and fetch nothing) until the redirect lands
   const isExpert = hasRole(me, "expert");
   const isAdmin = hasRole(me, "platform_admin") || hasRole(me, "support_agent");
   const ic = "h-5 w-5";

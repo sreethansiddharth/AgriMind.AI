@@ -102,3 +102,8 @@ def test_error_text_never_contains_setting_values():
     for value in (secret, admin, webhook, "LEAKMARK", "Marker"):
         assert value not in message
     assert "input_value" not in message
+
+
+def test_misspelled_environment_name_is_refused():
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, env="prod")

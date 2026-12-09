@@ -70,13 +70,17 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
   }
 }
 
+// Error codes the server uses when the session itself is gone (see get_auth in backend/app/core/deps.py).
+const SESSION_ERROR_CODES = new Set(["not_authenticated", "session_revoked", "account_inactive"]);
+
 function toastFailure(e: unknown, method: string, path: string) {
   if (!(e instanceof ApiError) || isQuietError(method, path)) return;
   if (e.status === 0) {
     notify({ tone: "error", key: "offline", title: "You're offline", description: e.message, duration: 8000 });
-  } else if (e.status === 401) {
+  } else if (e.status === 401 && SESSION_ERROR_CODES.has(e.code)) {
     if (method !== "GET") notify({ tone: "warning", key: "session", title: "Please sign in again", description: "Your session has ended." });
   } else if (method !== "GET") {
+    // Any other 401 (a wrong login code or password) shows the server's own message.
     notify({ tone: "error", title: e.status === 422 ? "Please check the details" : "That didn't work", description: errorMessage(e), duration: 8000 });
   } else if (e.status >= 500) {
     // Page loads show their own error panel; one toast is enough to flag a server problem.

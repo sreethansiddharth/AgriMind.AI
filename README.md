@@ -31,7 +31,7 @@ npm run dev
 - **Payments** use a dev simulator that sends a *signed webhook* through the real verification path.
 - **Tests:** `cd backend && .venv/Scripts/python -m pytest` (more than 200 tests: auth, RBAC/tenant isolation, MFA/admin,
   audit-chain tampering, billing webhooks/idempotency (skipped while billing is switched off), uploads, Plant Doctor, escalation, irrigation, soil, crop advisor, assistant,
-  shop, market, production safety check). The last full run was 233 passed and 9 skipped.
+  shop, market, production safety check). The last full run was 236 passed and 9 skipped.
 
 ## What is built
 
@@ -270,8 +270,9 @@ A checklist for the person deploying. Nothing here is done by the repository; th
 9. **2-step verification policy.** Required for platform admins and support agents (admin routes need a 2-step-verified session), users with the
    expert role, approved sellers (all seller routes) and organisation admins (organisation admin routes). Until set up, the server answers 403
    `mfa_setup_required` (`mfa_required` on admin and organisation routes) and the web app sends them to the set-up page. It is optional for farmers,
-   who see a banner they can dismiss; it returns after 30 days. Each authenticator code works once. A sign-in from a new browser or device creates a
-   security notification and, when the address is verified, an email.
+   who see a banner they can dismiss; it returns after 30 days. Each authenticator code works once (reusing one answers 400 `invalid_code` on the
+   account routes and 401 at sign-in). Turning 2-step verification on signs out the account's other devices, and organisation admins see linked farms only
+   once it is on. A sign-in from a new browser or device creates a security notification and, when the address is verified, an email.
 
 ## Deliberate limitations (read before launch)
 

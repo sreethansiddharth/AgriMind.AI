@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import MfaNudge from "../components/MfaNudge";
 import { Badge, Button, Card, Checkbox, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Tabs, useAction } from "../components/ui";
 import { api, ApiError } from "../lib/api";
-import { useMe, type Me } from "../lib/auth";
+import { useMe, useSignOut, type Me } from "../lib/auth";
 import { useI18n } from "../lib/i18n";
 import { forgetAll } from "../lib/kept";
 import { fmtDate, label } from "../lib/util";
@@ -79,6 +79,8 @@ function useStepUp() {
   const [needed, setNeeded] = useState<null | (() => Promise<unknown>)>(null);
   const [pw, setPw] = useState("");
   const action = useAction();
+  const { data: me } = useMe();
+  const signOut = useSignOut();
   const guarded = (fn: () => Promise<unknown>) => action.run(async () => {
     try {
       return await fn();
@@ -87,7 +89,13 @@ function useStepUp() {
       throw e;
     }
   });
-  const prompt = needed && (
+  // Someone who signed up with Google has no password to confirm: a fresh sign-in counts as the confirmation.
+  const prompt = needed && me && !me.has_password ? (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+      <p className="text-sm">For your safety, sign in again to continue.</p>
+      <Button type="button" onClick={() => { void signOut(); }}>Sign in again</Button>
+    </div>
+  ) : needed && (
     <form className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3" onSubmit={(e) => { e.preventDefault(); action.run(async () => {
       await api("/auth/reauth", { body: { password: pw } }); setPw(""); const fn = needed; setNeeded(null); await fn();
     }); }}>
@@ -115,7 +123,6 @@ function Security({ me, setupPrompt }: { me: Me; setupPrompt: boolean }) {
       {(setupPrompt || me.mfa_required) && !me.mfa_enabled && <Notice tone="warn" title="Your role needs 2-step verification. Set it up to continue." />}
       <MfaNudge me={me} />
       <Card title="Two-factor authentication" actions={<Badge tone={me.mfa_enabled ? "green" : "gray"}>{me.mfa_enabled ? "On" : "Off"}</Badge>}>
-        {me.mfa_required && !me.mfa_enabled && <div className="mb-3"><Notice tone="warn">Your role requires two-factor authentication for admin features.</Notice></div>}
         {codes ? (
           <div className="space-y-2">
             <Notice tone="success" title="Save these recovery codes">Each code works once if you lose your phone. They won't be shown again.</Notice>

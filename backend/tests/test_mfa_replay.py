@@ -19,8 +19,43 @@ def enrolled(email="mfa@example.com"):
 def test_same_code_rejected_second_time():
     api, _, code, _ = enrolled()
     r = api.post(f"{BASE}/mfa/step-up", json={"code": code})
-    assert r.status_code == 401
+    # 400 like a wrong code: a 401 would make the web app announce that the session ended
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "invalid_code"
     assert "wait for the next code" in r.json()["error"]["message"].lower()
+
+
+def test_reused_code_on_enable_is_400():
+    api = make_user("enable-reuse@example.com")
+    totp = pyotp.TOTP(api.post(f"{BASE}/mfa/setup").json()["secret"])
+    code = fresh_code(totp)
+    assert api.post(f"{BASE}/mfa/enable", json={"code": code}).status_code == 200
+    # a second pending set-up cannot start while on, so replay the spent code through the stored-step path directly
+    from app.core import database
+    from app.models import User
+    db = database.SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == "enable-reuse@example.com").one()
+        user.mfa_enabled_at = None  # back to "set-up pending" with the same secret and the spent step
+        db.commit()
+    finally:
+        db.close()
+    r = api.post(f"{BASE}/mfa/enable", json={"code": code})
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "invalid_code"
+    assert "wait for the next code" in r.json()["error"]["message"].lower()
+
+
+def test_new_secret_resets_the_used_step():
+    """Turning 2-step verification off and on again must accept a valid code for the new secret in the same step."""
+    from app.core import security
+    import time
+    api, totp, _, _ = enrolled("again@example.com")
+    assert api.post(f"{BASE}/mfa/disable", json={"code": fresh_code(totp)}).status_code == 200
+    new = pyotp.TOTP(api.post(f"{BASE}/mfa/setup").json()["secret"])
+    same_step_code = new.at(time.time() + security.CLOCK_OFFSET)
+    r = api.post(f"{BASE}/mfa/enable", json={"code": same_step_code})
+    assert r.status_code == 200, r.text
 
 
 def test_next_code_accepted():
@@ -118,13 +153,12 @@ def test_enable_code_cannot_be_reused_elsewhere_and_disable_replay_refused():
     api, totp, code, _ = enrolled("dis@example.com")
     # the enable code is spent: disable with it is refused as a reuse
     r = api.post(f"{BASE}/mfa/disable", json={"code": code})
-    assert r.status_code in (401, 403)
-    if r.status_code == 401:
-        assert "wait for the next code" in r.json()["error"]["message"].lower()
+    assert r.status_code == 400
+    assert "wait for the next code" in r.json()["error"]["message"].lower()
     # a new code is accepted by step-up (needed for recent re-auth), and cannot be reused for disable
     used = fresh_code(totp)
     assert api.post(f"{BASE}/mfa/step-up", json={"code": used}).status_code == 200
     r = api.post(f"{BASE}/mfa/disable", json={"code": used})
-    assert r.status_code == 401
+    assert r.status_code == 400
     assert "wait for the next code" in r.json()["error"]["message"].lower()
     assert api.post(f"{BASE}/mfa/disable", json={"code": fresh_code(totp)}).status_code == 200

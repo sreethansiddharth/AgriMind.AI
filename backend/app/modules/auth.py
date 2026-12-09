@@ -536,7 +536,7 @@ def mfa_login(body: MfaLoginIn, request: Request, response: Response, db: DbSess
     if not user or user.status != "active" or not user.mfa_enabled_at:
         raise AppError(401, "invalid_credentials", GENERIC_LOGIN_ERROR)
     try:
-        second_factor_ok = _check_second_factor(db, user, body.code, body.recovery_code)
+        second_factor_ok = _check_second_factor(db, user, body.code, body.recovery_code, reuse_status=401)
     except AppError:
         db.commit()  # keep the attempt count
         raise
@@ -562,16 +562,17 @@ def _consume_step(db, user: User, step: int) -> bool:
     return True
 
 
-def _check_second_factor(db, user: User, code: str | None, recovery_code: str | None) -> bool:
+def _check_second_factor(db, user: User, code: str | None, recovery_code: str | None, reuse_status: int = 400) -> bool:
+    """reuse_status: HTTP status for an already-used code (400 on account routes, 401 at login)."""
     if code and user.mfa_secret:
         secret = crypto.decrypt(user.mfa_secret)
         step = security.verify_totp(secret, code, user.mfa_last_step)
         if step is None:
             if security.verify_totp(secret, code, None) is not None:
-                raise AppError(401, "invalid_code", REUSED_CODE_MESSAGE)
+                raise AppError(reuse_status, "invalid_code", REUSED_CODE_MESSAGE)
             return False
         if not _consume_step(db, user, step):
-            raise AppError(401, "invalid_code", REUSED_CODE_MESSAGE)
+            raise AppError(reuse_status, "invalid_code", REUSED_CODE_MESSAGE)
         return True
     if recovery_code:
         normalised = recovery_code.strip().replace("-", "").lower()
@@ -768,6 +769,7 @@ def mfa_setup(ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_
         raise bad_request("Two-factor authentication is already on", "mfa_already_enabled")
     secret = pyotp.random_base32()
     ctx.user.mfa_secret = crypto.encrypt(secret)
+    ctx.user.mfa_last_step = None  # a new secret starts a fresh code sequence
     db.commit()
     label = ctx.user.email or ctx.user.phone or str(ctx.user.id)
     uri = pyotp.TOTP(secret).provisioning_uri(name=label, issuer_name="AgriMind AI")
@@ -784,17 +786,19 @@ def mfa_enable(body: MfaCodeIn, request: Request, ctx: AuthContext = Depends(get
     step = security.verify_totp(secret, body.code, ctx.user.mfa_last_step)
     if step is None:
         if security.verify_totp(secret, body.code, None) is not None:
-            raise AppError(401, "invalid_code", REUSED_CODE_MESSAGE)
+            raise AppError(400, "invalid_code", REUSED_CODE_MESSAGE)
         raise bad_request("That code is not valid. Check your authenticator app's time is correct.", "invalid_code")
     if not _consume_step(db, ctx.user, step):
-        raise AppError(401, "invalid_code", REUSED_CODE_MESSAGE)
+        raise AppError(400, "invalid_code", REUSED_CODE_MESSAGE)
     ctx.user.mfa_enabled_at = utcnow()
     ctx.session.mfa_verified_at = utcnow()
     db.execute(update(RecoveryCode).where(RecoveryCode.user_id == ctx.user.id, RecoveryCode.used_at.is_(None)).values(used_at=utcnow()))
     codes = [new_token(8).replace("-", "").replace("_", "")[:10].lower() for _ in range(10)]
     for c in codes:
         db.add(RecoveryCode(user_id=ctx.user.id, code_hash=hash_token(c)))
-    notify(db, ctx.user.id, "security", "Two-factor authentication on", "Two-factor authentication is now protecting your account.", email=True)
+    revoke_user_sessions(db, ctx.user.id, "mfa_enabled", except_session_id=ctx.session.id)
+    notify(db, ctx.user.id, "security", "Two-factor authentication on",
+           "Two-factor authentication is now protecting your account. Your other devices were signed out.", email=True)
     audit(db, "auth.mfa_enabled", actor=ctx.user, target_type="user", target_id=ctx.user.id, request=request)
     db.commit()
     return {"recovery_codes": [f"{c[:5]}-{c[5:]}" for c in codes]}

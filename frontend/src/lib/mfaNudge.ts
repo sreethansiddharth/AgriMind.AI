@@ -17,12 +17,13 @@ function snoozed(userId: string): boolean {
 
 /** True when this user should see the "protect your account" banner right now. */
 export function useMfaNudge(me: Me | null | undefined) {
-  const [, bump] = useState(0);
-  const show = !!me && !me.mfa_required && !me.mfa_enabled && !snoozed(me.id);
+  // Kept in memory too, so "Not now" still hides the banner for this visit when storage is blocked.
+  const [dismissed, setDismissed] = useState(false);
+  const show = !!me && !me.mfa_required && !me.mfa_enabled && !dismissed && !snoozed(me.id);
   const dismiss = () => {
     if (!me) return;
-    try { localStorage.setItem(key(me.id), new Date().toISOString().slice(0, 10)); } catch { /* storage blocked: hide for this visit only */ }
-    bump((n) => n + 1);
+    try { localStorage.setItem(key(me.id), new Date().toISOString().slice(0, 10)); } catch { /* storage blocked: the in-memory flag below covers this visit */ }
+    setDismissed(true);
   };
   return { show, dismiss };
 }

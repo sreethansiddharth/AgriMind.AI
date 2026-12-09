@@ -1,6 +1,7 @@
 """Application settings, loaded from environment variables (prefix AGRIMIND_) or a .env file."""
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -20,7 +21,7 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,  # validator errors must never echo setting values (secrets)
     )
 
-    env: str = "development"  # development | test | production
+    env: Literal["development", "test", "production"] = "development"  # a typo such as "prod" fails at start-up
     app_name: str = "AgriMind AI"
     api_prefix: str = "/api/v1"
 

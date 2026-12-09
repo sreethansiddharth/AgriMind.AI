@@ -1,3 +1,5 @@
+import uuid
+
 from app.core import database
 from app.core.database import utcnow
 from app.models import ExpertProfile, Organisation, OrganisationMember, Seller, User, UserRole
@@ -154,3 +156,55 @@ def test_expert_without_mfa_refused_on_assigned_case_but_farmer_unaffected():
     assert farmer.get(f"/api/v1/disease-cases/{case['id']}").status_code == 200
     enable_mfa(expert)
     assert expert.get(f"/api/v1/disease-cases/{case['id']}").status_code == 200
+
+
+def _linked_farm(owner_email: str, org_name: str, members: dict[str, str]):
+    """A farm owned by a farmer and linked to a new organisation; `members` maps email -> role (already registered users)."""
+    from app.models import Farm
+    from tests.conftest import create_farm
+    farmer = make_user(owner_email)
+    farm = create_farm(farmer)
+    db = database.SessionLocal()
+    try:
+        org = Organisation(name=org_name, created_by=db.query(User).filter(User.email == owner_email).one().id)
+        db.add(org)
+        db.flush()
+        for email, role in members.items():
+            db.add(OrganisationMember(organisation_id=org.id, user_id=db.query(User).filter(User.email == email).one().id,
+                                      role=role, status="active"))
+        db.get(Farm, uuid.UUID(farm["id"])).organisation_id = org.id
+        db.commit()
+        return farm["id"], str(org.id)
+    finally:
+        db.close()
+
+
+def test_org_admin_without_mfa_cannot_read_linked_farm_or_dashboard_and_with_mfa_can():
+    admin = make_user("orgadmin@example.com")
+    officer = make_user("officer@example.com")
+    farm_id, org_id = _linked_farm("owner@example.com", "Test FPO", {"orgadmin@example.com": "org_admin", "officer@example.com": "field_officer"})
+    # the admin has not set up 2-step verification: the farm answers like a stranger's, the dashboard asks for it
+    assert admin.get(f"/api/v1/farms/{farm_id}").status_code == 404
+    r = admin.get(f"/api/v1/organisations/{org_id}/dashboard")
+    assert r.status_code == 403 and r.json()["error"]["code"] == "mfa_required"
+    assert str(farm_id) not in [f["id"] for f in admin.get("/api/v1/farms").json().get("items", [])]
+    # the plain organisation page is not gated
+    assert admin.get(f"/api/v1/organisations/{org_id}").status_code == 200
+    # an ordinary (non-privileged) member is unaffected
+    assert officer.get(f"/api/v1/farms/{farm_id}").status_code == 200
+    enable_mfa(admin)
+    assert admin.get(f"/api/v1/farms/{farm_id}").status_code == 200
+    assert admin.get(f"/api/v1/organisations/{org_id}/dashboard").status_code == 200
+    assert farm_id in [f["id"] for f in admin.get("/api/v1/farms").json().get("items", [])]
+
+
+def test_enabling_mfa_signs_out_other_sessions_but_not_this_one():
+    from tests.conftest import Api
+    first = make_user("twodevices@example.com")
+    second = Api()
+    assert second.post("/api/v1/auth/login", json={"identifier": "twodevices@example.com", "password": PASSWORD}).status_code == 200
+    assert second.get("/api/v1/auth/me").status_code == 200
+    enable_mfa(first)
+    assert first.get("/api/v1/auth/me").status_code == 200
+    r = second.get("/api/v1/auth/me")
+    assert r.status_code == 401 and r.json()["error"]["code"] == "session_revoked"

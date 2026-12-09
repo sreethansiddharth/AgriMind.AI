@@ -174,6 +174,7 @@ def remove_org_member(org_id: uuid.UUID, member_id: uuid.UUID, request: Request,
 def org_dashboard(org_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     """Aggregate view across farms whose owners linked them to this organisation."""
     org, _ = get_org_for(db, ctx.user, org_id, "organisation.reports")
+    _require_mfa(ctx)
     farms = list(db.scalars(select(Farm).where(Farm.organisation_id == org.id, Farm.deleted_at.is_(None))))
     farm_ids = [f.id for f in farms]
     out = {"organisation": org_out(org), "farms": len(farms), "members_active": db.scalar(select(func.count()).select_from(OrganisationMember)
