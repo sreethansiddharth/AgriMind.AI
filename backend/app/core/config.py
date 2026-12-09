@@ -10,6 +10,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
+_DEFAULT_SECRET_KEY = "dev-insecure-secret-change-me-0123456789abcdef"
+_DEFAULT_ADMIN_PASSWORD = "ChangeMe!Admin2026"
+_DEFAULT_WEBHOOK_SECRET = "dev-webhook-secret"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AGRIMIND_", env_file=BACKEND_DIR / ".env", extra="ignore")
 
@@ -114,6 +119,26 @@ class Settings(BaseSettings):
                 self.database_url = prefix + (BACKEND_DIR / rel).resolve().as_posix()
         if not Path(self.storage_dir).is_absolute():
             self.storage_dir = str((BACKEND_DIR / self.storage_dir).resolve())
+        return self
+
+    @model_validator(mode="after")
+    def _refuse_unsafe_production(self):
+        # Production safety check from the 2026-12 security audit: names the failing settings, never their values.
+        if self.env != "production":
+            return self
+        problems = []
+        if self.secret_key == _DEFAULT_SECRET_KEY or len(self.secret_key) < 32:
+            problems.append("secret_key (must be a unique value of at least 32 characters)")
+        if self.bootstrap_admin_password == _DEFAULT_ADMIN_PASSWORD:
+            problems.append("bootstrap_admin_password (must not be the built-in default)")
+        if not self.cookie_secure:
+            problems.append("cookie_secure (must be true)")
+        if self.payment_webhook_secret == _DEFAULT_WEBHOOK_SECRET:
+            problems.append("payment_webhook_secret (must not be the built-in default)")
+        if self.email_provider == "dev_outbox":
+            problems.append("email_provider (must not be dev_outbox)")
+        if problems:
+            raise ValueError("Unsafe production settings: " + "; ".join(problems))
         return self
 
     @property

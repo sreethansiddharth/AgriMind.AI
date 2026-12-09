@@ -90,9 +90,17 @@ async def lifespan(_: FastAPI):
     yield
 
 
+def docs_urls(settings) -> tuple[str | None, str | None]:
+    # Production safety check from the 2026-12 security audit: no public API docs in production.
+    if settings.env == "production":
+        return None, None
+    return f"{settings.api_prefix}/docs", f"{settings.api_prefix}/openapi.json"
+
+
+_docs_url, _openapi_url = docs_urls(settings)
 app = FastAPI(
     title="AgriMind AI API", version="0.1.0", lifespan=lifespan,
-    docs_url=f"{settings.api_prefix}/docs", openapi_url=f"{settings.api_prefix}/openapi.json", redoc_url=None,
+    docs_url=_docs_url, openapi_url=_openapi_url, redoc_url=None,
 )
 install_error_handlers(app)
 app.add_middleware(CsrfMiddleware)
