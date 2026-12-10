@@ -235,10 +235,11 @@ and restart the backend. To use Gemini instead, set `AGRIMIND_GEMINI_API_KEY` (o
 The app's alerts can also arrive as notifications on a phone or computer (Web Push), even when the page is not open. They are off until the
 server has keys and a user turns them on for each device.
 
-**Create the keys** (once per server; run `pip install -r requirements.txt` again first if your environment is older than this feature):
+**Create the keys** (once per server):
 
 ```bash
 cd backend
+.venv/Scripts/pip install -r requirements.txt       # only if set up before this feature; macOS/Linux: .venv/bin/pip
 .venv/Scripts/python -m app.providers.push          # macOS/Linux: .venv/bin/python
 ```
 
@@ -250,11 +251,26 @@ The server must be able to reach the push services over HTTPS.
 **Turn them on:** Account → Notifications → "Turn on for this device", then "Send test notification". "sent" means the push service accepted
 the message, not that the device has shown it. The same card lists your devices, each with a Remove button. The "Phone" column below it chooses
 the topics: farm jobs (task), weather, irrigation and price alerts are ticked to start with, security is always on, and the others can be ticked.
+Press Save after changing the ticks.
 
-**HTTPS is required**, except on `localhost` on the computer that runs the app. To try it on a phone, serve the web app on an HTTPS address or
-through an HTTPS tunnel to port 5173. A tunnel puts your development server on the internet, including `/dev-mailbox` and the published admin
-password, so use test data and close it afterwards. On an iPhone or iPad, add AgriMind to the Home Screen first and open it from there
-(iOS 16.4 or newer).
+**HTTPS is required**, except on `localhost` on the computer that runs the app. On an iPhone or iPad, add AgriMind to the Home Screen first and
+open it from there (iOS 16.4 or newer).
+
+**Trying it on a phone.** **Never put the development server (`npm run dev`, port 5173) on a tunnel or a network:** it is made to serve source
+files to your own computer. Build the app, run the preview server, and point an HTTPS tunnel at port 4173 (use the port it prints):
+
+```bash
+cd frontend
+npm run build
+AGRIMIND_TUNNEL_HOST=your-tunnel.example.com npm run preview
+# PowerShell: $env:AGRIMIND_TUNNEL_HOST="your-tunnel.example.com"; npm run preview
+```
+
+`AGRIMIND_TUNNEL_HOST` is the tunnel's host name only (no `https://`); preview rejects requests for other host names. If the backend is not on
+port 8000, set `AGRIMIND_API_PORT` for this command, as you would for `npm run dev`. Emailed verification and reset links point to
+`AGRIMIND_FRONTEND_ORIGIN` (localhost by default): set it to the tunnel address in `backend/.env` and restart the backend if they must open on
+the phone. The backend is still in development mode, so the tunnel also exposes `/dev-mailbox` and the published admin password: use test data
+and close the tunnel afterwards.
 
 **What a notification contains:** a general title for the topic (such as "New weather alert"), "Open AgriMind to read it.", the topic name and
 the page to open inside the app (which can include the ID of a farm or case), not the text of the alert. The exceptions are the new sign-in
@@ -301,7 +317,12 @@ A checklist for the person deploying. Nothing here is done by the repository; th
    `ALTER TABLE users ADD COLUMN mfa_last_step INTEGER;`
 7. **Rate limits and lockout counters are in memory.** They are per server process and reset when the server restarts. With more than one server
    process, use a shared (Redis) limiter; otherwise each process counts on its own (also listed under limitations).
-8. **Library audit (December 2026).** Fixed: fastapi/starlette, python-multipart, pillow, pyjwt, pytest and maplibre-gl. Still open:
+8. **Library audit (December 2026).** Fixed: fastapi/starlette, python-multipart, pillow, pyjwt, pytest, maplibre-gl and Vite (now 5.4.21).
+   Still open:
+   - `vite` 5.4.21 and `esbuild` (moderate; `@vitejs/plugin-react` is listed only because of Vite): the advisory is about the esbuild development
+     server, and the offered fix is Vite 8, a separate migration. Development tools only.
+   - `postcss` 8.4.49 (high; build tooling): the advisories concern processing untrusted CSS, and the build only processes this project's own styles
+     and its libraries'. The fix is 8.5.x, which is not applied yet.
    - `react-router` / `react-router-dom` 6.30.6 (4 advisories: open redirect through `Link`, `useNavigate` or `redirect()` with odd characters in the target,
      slow matching in `matchPath`/`matchRoutes`, and server-side-rendering hydration, which does not apply to this single-page app). The fix exists only
      in React Router 7, a separate migration. Until then never pass a user-supplied address to `navigate`, `Link` or `redirect`.
@@ -310,8 +331,9 @@ A checklist for the person deploying. Nothing here is done by the repository; th
    - `torch` / `torchvision` could not be audited (local CPU builds). They are only for retraining the plant model and are not needed to run the server.
    - `maplibre-gl` is declared as `^5.24.1` (the lockfile pins 5.24.1), so a fresh install without the lockfile could take a newer 5.x.
 
-   Re-run the scanners with `pip-audit -r backend/requirements.txt` and `npm audit --omit=dev` in `frontend/`. Do not add `--no-deps` to the first: it hides
-   transitive packages such as dnspython.
+   Re-run the scanners with `pip-audit -r backend/requirements.txt`, and `npm audit --omit=dev` and `npm audit` in `frontend/`. The first npm command
+   covers only what ships to users; the full one also lists development tools, and those findings matter if the development server can ever be reached
+   by others. Do not add `--no-deps` to `pip-audit`: it hides transitive packages such as dnspython.
 9. **2-step verification policy.** Required for platform admins and support agents (admin routes need a 2-step-verified session), users with the
    expert role, approved sellers (all seller routes) and organisation admins (organisation admin routes). Until set up, the server answers 403
    `mfa_setup_required` (`mfa_required` on admin and organisation routes) and the web app sends them to the set-up page. It is optional for farmers,
