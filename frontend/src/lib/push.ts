@@ -7,6 +7,18 @@ export type PushPermission = "unsupported" | "default" | "granted" | "denied";
 
 const idKey = (userId: string) => `am_push_id_${userId}`;
 
+const SETUP_FAILED = "This device could not be set up for notifications. Please try again.";
+const READY_TIMEOUT_MS = 10_000;
+
+// Replaces technical browser errors (DOMException and the like) with one plain message.
+async function plain<T>(work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch {
+    throw new Error(SETUP_FAILED);
+  }
+}
+
 export function pushSupported(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -49,6 +61,24 @@ function base64UrlToBytes(value: string): Uint8Array {
   return out;
 }
 
+// navigator.serviceWorker.ready never settles without a worker, so check for a registration first.
+async function readyRegistration(): Promise<ServiceWorkerRegistration> {
+  const find = () => plain(() => navigator.serviceWorker.getRegistration("/"));
+  if (!(await find())) {
+    await registerServiceWorker(); // the attempt at page load may have failed
+    if (!(await find())) throw new Error(SETUP_FAILED);
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(SETUP_FAILED)), READY_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([navigator.serviceWorker.ready, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
   if (!a || a.byteLength !== b.length) return false;
   const x = new Uint8Array(a);
@@ -68,24 +98,23 @@ export async function enablePush(userId: string): Promise<{ id: string }> {
   if (!config.enabled || !config.public_key) {
     throw new Error("Phone notifications are not switched on for this server yet.");
   }
-  const key = base64UrlToBytes(config.public_key);
+  const publicKey = config.public_key;
+  const key = await plain(() => base64UrlToBytes(publicKey));
 
-  const reg = await navigator.serviceWorker.ready;
-  let sub = await reg.pushManager.getSubscription();
+  const reg = await readyRegistration();
+  let sub = await plain(() => reg.pushManager.getSubscription());
   if (sub && !sameKey(sub.options?.applicationServerKey, key)) {
-    await sub.unsubscribe();
+    const stale = sub;
+    await plain(() => stale.unsubscribe());
     sub = null;
   }
   if (!sub) {
-    try {
-      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-    } catch {
-      throw new Error("This device could not be set up for notifications. Please try again.");
-    }
+    sub = await plain(() => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   }
-  const json = sub.toJSON();
+  const active = sub;
+  const json = await plain(() => active.toJSON());
   if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
-    throw new Error("This device could not be set up for notifications. Please try again.");
+    throw new Error(SETUP_FAILED);
   }
   const saved = await api<{ id: string | number }>("/notifications/push/subscribe", {
     method: "POST",
@@ -137,12 +166,12 @@ async function removeNow(): Promise<void> {
   const reg = await navigator.serviceWorker.getRegistration("/");
   const sub = await reg?.pushManager.getSubscription();
   if (!sub) return;
-  try {
-    await api("/notifications/push/unsubscribe", { method: "POST", body: { endpoint: sub.endpoint }, toast: false });
-  } catch {
-    // still unsubscribe in the browser
-  }
-  await sub.unsubscribe();
+  const endpoint = sub.endpoint;
+  // Run together: a hanging server request must not stop the browser-side unsubscribe.
+  await Promise.allSettled([
+    sub.unsubscribe(),
+    api("/notifications/push/unsubscribe", { method: "POST", body: { endpoint }, toast: false }),
+  ]);
 }
 
 /** Used at sign-out. Never throws and never waits more than about 3 seconds. */
