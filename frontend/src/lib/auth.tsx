@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
 import { forgetAll } from "./kept";
+import { removeThisDevice } from "./push";
 
 export type Me = {
   id: string;
@@ -48,6 +49,7 @@ export function useSignOut() {
   const qc = useQueryClient();
   return async () => {
     try {
+      await removeThisDevice();
       await api("/auth/logout", { method: "POST" });
     } finally {
       qc.clear();

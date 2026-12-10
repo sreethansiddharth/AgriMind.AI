@@ -7,6 +7,7 @@ import { ToastProvider } from "./components/Toast";
 import "./index.css";
 import { ApiError } from "./lib/api";
 import { I18nProvider } from "./lib/i18n";
+import { registerServiceWorker } from "./lib/push";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -32,3 +33,5 @@ createRoot(document.getElementById("root")!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+void registerServiceWorker();
