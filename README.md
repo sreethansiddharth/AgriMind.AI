@@ -266,7 +266,8 @@ AGRIMIND_TUNNEL_HOST=your-tunnel.example.com npm run preview
 # PowerShell: $env:AGRIMIND_TUNNEL_HOST="your-tunnel.example.com"; npm run preview
 ```
 
-`AGRIMIND_TUNNEL_HOST` is the tunnel's host name only (no `https://`); preview rejects requests for other host names. If the backend is not on
+`AGRIMIND_TUNNEL_HOST` is the tunnel's host name only (no `https://`). Preview accepts that name, `localhost` and IP addresses, and rejects other
+host names. If the backend is not on
 port 8000, set `AGRIMIND_API_PORT` for this command, as you would for `npm run dev`. Emailed verification and reset links point to
 `AGRIMIND_FRONTEND_ORIGIN` (localhost by default): set it to the tunnel address in `backend/.env` and restart the backend if they must open on
 the phone. The backend is still in development mode, so the tunnel also exposes `/dev-mailbox` and the published admin password: use test data
@@ -318,12 +319,21 @@ A checklist for the person deploying. Nothing here is done by the repository; th
 7. **Rate limits and lockout counters are in memory.** They are per server process and reset when the server restarts. With more than one server
    process, use a shared (Redis) limiter; otherwise each process counts on its own (also listed under limitations).
 8. **Library audit (December 2026).** Fixed: fastapi/starlette, python-multipart, pillow, pyjwt, pytest, maplibre-gl and Vite (now 5.4.21).
-   Still open:
-   - `vite` 5.4.21 and `esbuild` (moderate; `@vitejs/plugin-react` is listed only because of Vite): the advisory is about the esbuild development
-     server, and the offered fix is Vite 8, a separate migration. Development tools only.
-   - `postcss` 8.4.49 (high; build tooling): the advisories concern processing untrusted CSS, and the build only processes this project's own styles
-     and its libraries'. The fix is 8.5.x, which is not applied yet.
-   - `react-router` / `react-router-dom` 6.30.6 (4 advisories: open redirect through `Link`, `useNavigate` or `redirect()` with odd characters in the target,
+   Still open (full `npm audit`: 3 high, 3 moderate packages):
+   - **`vite` 5.4.21 (high). Never expose the development server.** Its advisories cover: path traversal in the `.map` files of optimized
+     dependencies; files outside `server.fs.allow` being served (on non-Windows machines); cross-origin script execution through custom middleware;
+     and, **on Windows**, a bypass of `server.fs.deny` (the rule that blocks `.env` files) through alternate paths, and in `launch-editor` (which
+     opens source files in your editor) NTLMv2 password-hash disclosure through network (UNC) paths, command execution with some editors,
+     incomplete escaping and a bypassed file-existence check. Run `npm run dev` only for your own computer and stop it when you are not using it.
+     Vite also runs the preview server used for phone testing; it has not been checked against these advisories, so keep a tunnel open only while
+     testing. The offered fix is Vite 8, a separate migration.
+   - `esbuild` (moderate, used by Vite): any website can send requests to esbuild's development server and read the response. Fixed only by the
+     Vite upgrade above.
+   - `@vitejs/plugin-react` 4.3.3 (moderate): listed only because of Vite. 4.7.0 is offered and is not applied yet.
+   - `postcss` 8.4.49 (high; build tooling): cross-site scripting through an unescaped `</style>` in its output, and reading other files (`.map`
+     files among them) through a crafted `sourceMappingURL` comment. Both need untrusted CSS; the build processes this project's styles and its
+     libraries'. The fix is 8.5.x, which is not applied yet.
+   - `react-router` (high) / `react-router-dom` (moderate) 6.30.6, which ship to users (4 advisories: open redirect through `Link`, `useNavigate` or `redirect()` with odd characters in the target,
      slow matching in `matchPath`/`matchRoutes`, and server-side-rendering hydration, which does not apply to this single-page app). The fix exists only
      in React Router 7, a separate migration. Until then never pass a user-supplied address to `navigate`, `Link` or `redirect`.
    - `dnspython` 2.9.1, pulled in by `email-validator` and not pinned here; the fix is 2.9.2, so consider adding `dnspython>=2.9.2` to `backend/requirements.txt`.
