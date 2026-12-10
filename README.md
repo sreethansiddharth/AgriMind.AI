@@ -31,7 +31,7 @@ npm run dev
 - **Payments** use a dev simulator that sends a *signed webhook* through the real verification path.
 - **Tests:** `cd backend && .venv/Scripts/python -m pytest` (more than 200 tests: auth, RBAC/tenant isolation, MFA/admin,
   audit-chain tampering, billing webhooks/idempotency (skipped while billing is switched off), uploads, Plant Doctor, escalation, irrigation, soil, crop advisor, assistant,
-  shop, market, production safety check). The last full run was 241 passed and 9 skipped.
+  shop, market, phone notifications, production safety check). The last full run was 341 passed and 9 skipped.
 
 ## What is built
 
@@ -49,7 +49,7 @@ npm run dev
 | Organisations (§2.4) | Create org, consent-based invitations, farmer-controlled farm sharing, aggregate dashboard, org audit view |
 | Admin console (§15) | Metrics, users (suspend/roles), directory, experts, case oversight, plans, payments/refunds, model versions (activate/rollback), knowledge sources & guidance approval, feedback review, privacy requests, support tickets, audit log search + hash-chain verification; every action needs a reason |
 | Privacy (§10.2) | Granular consent ledger, data export, account deletion with retention exceptions, model-training opt-in per case |
-| Web app (§10.4) | Mobile-first, large touch targets, English/Hindi UI (about 148 languages through machine translation, see below), empty/loading/error states, PWA manifest |
+| Web app (§10.4) | Mobile-first, large touch targets, English/Hindi UI (about 148 languages through machine translation, see below), empty/loading/error states, PWA manifest, phone notifications (see below) |
 
 ## Crop Advisor — location, region data and what feeds it
 
@@ -230,6 +230,48 @@ and restart the backend. To use Gemini instead, set `AGRIMIND_GEMINI_API_KEY` (o
   has not been reviewed by speakers. Admin screens are not translated. Names, messages and contact details are not sent; other
   free text a user typed may be, if it is shown outside those marked places. Free-tier limits can leave some text in English.
 
+## Phone notifications
+
+The app's alerts can also arrive as notifications on a phone or computer (Web Push), even when the page is not open. They are off until the
+server has keys and a user turns them on for each device.
+
+**Create the keys** (once per server; run `pip install -r requirements.txt` again first if your environment is older than this feature):
+
+```bash
+cd backend
+.venv/Scripts/python -m app.providers.push          # macOS/Linux: .venv/bin/python
+```
+
+It prints three lines: `AGRIMIND_VAPID_PUBLIC_KEY`, `AGRIMIND_VAPID_PRIVATE_KEY` and `AGRIMIND_VAPID_SUBJECT`. Paste them into
+`backend/.env` (replacing any lines with those names), set the subject to a contact you choose (`mailto:you@yourdomain` or an `https://`
+address) and restart the backend. The private key is a secret. If you replace the keys later, turn notifications off and on again on each device.
+The server must be able to reach the push services over HTTPS.
+
+**Turn them on:** Account → Notifications → "Turn on for this device", then "Send test notification". "sent" means the push service accepted
+the message, not that the device has shown it. The same card lists your devices, each with a Remove button. The "Phone" column below it chooses
+the topics: farm jobs (task), weather, irrigation and price alerts are ticked to start with, security is always on, and the others can be ticked.
+
+**HTTPS is required**, except on `localhost` on the computer that runs the app. To try it on a phone, serve the web app on an HTTPS address or
+through an HTTPS tunnel to port 5173. A tunnel puts your development server on the internet, including `/dev-mailbox` and the published admin
+password, so use test data and close it afterwards. On an iPhone or iPad, add AgriMind to the Home Screen first and open it from there
+(iOS 16.4 or newer).
+
+**What a notification contains:** a general title for the topic (such as "New weather alert"), "Open AgriMind to read it.", the topic name and
+the page to open inside the app (which can include the ID of a farm or case), not the text of the alert. The exceptions are the new sign-in
+alert ("New sign-in to your account") and the test message. Only addresses of the Google, Mozilla, Apple and Microsoft push services are
+accepted, and at most 10 devices per user.
+
+**When they stop:** signing out, or revoking a session ("Where you're signed in"), stops notifications to that device. So does a sign-in that
+expires after 30 days without use (`AGRIMIND_SESSION_IDLE_DAYS`). After signing in again, turn them on again. Each message gets one send
+attempt, and the push service drops it if it cannot deliver it within an hour.
+
+**Hosting:** the service worker `/sw.js` must be served from the root of the web app's site. The host, and any CDN in front of it, must not
+cache it for long: while an old copy is served, updates do not reach devices.
+
+**Checked so far:** headless Edge on Windows received a real test push, and the service worker listed the notification. **Not verified:** a real
+iPhone, a real Android phone, other browsers, the browser's permission question, how the operating system shows the notification, what happens
+when you tap it, and a phone connected through a tunnel.
+
 ## Before going live
 
 A checklist for the person deploying. Nothing here is done by the repository; the server only refuses to start unsafely (item 1).
@@ -237,19 +279,22 @@ A checklist for the person deploying. Nothing here is done by the repository; th
 1. **Set `AGRIMIND_ENV=production`.** The server then refuses to start (the error names the settings, never their values) if any of these holds:
    `AGRIMIND_SECRET_KEY` is the built-in one or shorter than 32 characters; `AGRIMIND_BOOTSTRAP_ADMIN_PASSWORD` is the built-in default;
    `AGRIMIND_COOKIE_SECURE` is not `true`; `AGRIMIND_PAYMENT_WEBHOOK_SECRET` is the built-in default; `AGRIMIND_EMAIL_PROVIDER` is `dev_outbox`
-   (use `smtp`, with `AGRIMIND_SMTP_HOST`, `AGRIMIND_SMTP_USER`, `AGRIMIND_SMTP_PASSWORD`, `AGRIMIND_SMTP_FROM`). In production the API docs
+   (use `smtp`, with `AGRIMIND_SMTP_HOST`, `AGRIMIND_SMTP_USER`, `AGRIMIND_SMTP_PASSWORD`, `AGRIMIND_SMTP_FROM`); or both VAPID keys are set
+   (phone notifications on) and `AGRIMIND_VAPID_SUBJECT` is still the placeholder `mailto:admin@agrimind.local`. In production the API docs
    (`/api/v1/docs`) and the OpenAPI file are switched off. Also set `AGRIMIND_FRONTEND_ORIGIN` to the real web address and `AGRIMIND_DATABASE_URL`.
 2. **HTTPS everywhere, and `AGRIMIND_COOKIE_SECURE=true`.** Sign-in cookies are then sent only over HTTPS, and the API adds
    `Strict-Transport-Security`.
 3. **Response headers on the host that serves the web app.** The API already sends `X-Content-Type-Options`, `X-Frame-Options`,
    `Referrer-Policy`, `Permissions-Policy` and a restrictive `Content-Security-Policy` (and HSTS when cookies are secure), but the static web app
    is served by a different host. **To do on that host:** send its own strict `Content-Security-Policy` (allow the map tiles, the API and the
-   fonts and images the app uses, and test it before enforcing), `Strict-Transport-Security`, `X-Frame-Options` and `Referrer-Policy`.
+   fonts and images the app uses, and test it before enforcing), `Strict-Transport-Security`, `X-Frame-Options` and `Referrer-Policy`. Also
+   serve `/sw.js` from the site root without long caching (see "Phone notifications").
 4. **Keep secrets in a secret manager, not in `backend/.env` on a server.** Settings that hold secrets: `AGRIMIND_SECRET_KEY`,
    `AGRIMIND_BOOTSTRAP_ADMIN_PASSWORD`, `AGRIMIND_PAYMENT_WEBHOOK_SECRET`, `AGRIMIND_RAZORPAY_KEY_ID`, `AGRIMIND_RAZORPAY_KEY_SECRET`,
    `AGRIMIND_SMTP_PASSWORD`, `AGRIMIND_GOOGLE_CLIENT_SECRET`, `AGRIMIND_GEMINI_API_KEY`, `AGRIMIND_CROP_GEMINI_API_KEY`,
-   `AGRIMIND_ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY`), `AGRIMIND_DATA_GOV_API_KEY`, `AGRIMIND_WEATHER_API_KEY`, and the password inside
-   `AGRIMIND_DATABASE_URL`. The Gemini key is sent in the `x-goog-api-key` header, not in the web address, so it does not appear in URL logs.
+   `AGRIMIND_ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY`), `AGRIMIND_DATA_GOV_API_KEY`, `AGRIMIND_WEATHER_API_KEY`,
+   `AGRIMIND_VAPID_PRIVATE_KEY`, and the password inside `AGRIMIND_DATABASE_URL`. Phone notifications also need `AGRIMIND_VAPID_PUBLIC_KEY`
+   and `AGRIMIND_VAPID_SUBJECT`, which are not secret. The Gemini key is sent in the `x-goog-api-key` header, not in the web address, so it does not appear in URL logs.
 5. **Backups.** Back up the database and the upload storage (`AGRIMIND_STORAGE_DIR`, or your S3-compatible store) on a schedule, and test a restore.
 6. **PostgreSQL migration.** The development database adds new columns itself; a production database does not. Add the column behind
    single-use authenticator codes before starting this version (one authenticator code then works once):
@@ -289,7 +334,7 @@ A checklist for the person deploying. Nothing here is done by the repository; th
 - **Support-centre directory is only a starter list** — 16 public institutions are seeded, all shown as *not yet verified*, and the PRD
   forbids fabricated contacts. Admins must verify them and add more records from official sources (see "Help & Experts directory").
 - **Not yet built (later stages):** yield prediction, livestock, inventory, assistant
-  actions that change data (e.g. creating tasks after confirmation), push/WhatsApp notifications, React Native apps.
+  actions that change data (e.g. creating tasks after confirmation), WhatsApp notifications, React Native apps.
 - **Infrastructure for production:** SQLite + in-process job pool + in-memory rate limiter are used locally. For
   production switch to PostgreSQL/PostGIS (`docker-compose.yml`), Celery/RQ workers and a Redis rate limiter, generate
   Alembic migrations (schema is currently created with `create_all` in development), use S3-compatible storage, a
@@ -307,7 +352,7 @@ A checklist for the person deploying. Nothing here is done by the repository; th
 backend/app/core       config, database, security, RBAC, audit chain, CSRF/rate limiting, events, jobs
 backend/app/models     SQLAlchemy models by domain
 backend/app/modules    API modules (auth, account, farms, crop_health, experts, directory, environment, billing, ...)
-backend/app/providers  swappable adapters: email/SMS, storage, weather, payments
+backend/app/providers  swappable adapters: email/SMS, storage, weather, payments, web push
 backend/app/ai         vision inference interface + image quality checks
 backend/tests          pytest suite
 frontend/src           React app (pages/, components/, lib/)
