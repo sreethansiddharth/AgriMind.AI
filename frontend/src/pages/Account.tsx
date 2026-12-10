@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import MfaNudge from "../components/MfaNudge";
+import PushPanel from "../components/PushPanel";
 import { Badge, Button, Card, Checkbox, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Tabs, useAction } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { useMe, useSignOut, type Me } from "../lib/auth";
@@ -189,18 +190,21 @@ function Security({ me, setupPrompt }: { me: Me; setupPrompt: boolean }) {
 
 function NotificationPrefs({ me }: { me: Me }) {
   const qc = useQueryClient();
-  const [prefs, setPrefs] = useState(me.profile.notification_prefs);
+  const [prefs, setPrefs] = useState<Record<string, { in_app: boolean; email: boolean; push?: boolean }>>(me.profile.notification_prefs);
   const { busy, error, run } = useAction();
   const [saved, setSaved] = useState(false);
   return (
+    <div className="space-y-4">
+    <PushPanel userId={me.id} />
     <Card title="What we tell you about">
       <table className="w-full text-sm">
-        <thead><tr className="text-left text-gray-500"><th className="py-2">Topic</th><th>In app</th><th>Email</th></tr></thead>
+        <thead><tr className="text-left text-gray-500"><th className="py-2">Topic</th><th>In app</th><th>Email</th><th className="pl-2">Phone</th></tr></thead>
         <tbody>{Object.entries(prefs).map(([cat, p]) => (
           <tr key={cat} className="border-t">
             <td className="py-2">{label(cat)}{cat === "security" && <span className="block text-xs text-gray-500">Always on — protects your account</span>}</td>
             <td><input type="checkbox" className="h-5 w-5" aria-label={`${cat} in app`} disabled={cat === "security"} checked={p.in_app} onChange={(e) => setPrefs({ ...prefs, [cat]: { ...p, in_app: e.target.checked } })} /></td>
             <td><input type="checkbox" className="h-5 w-5" aria-label={`${cat} email`} disabled={cat === "security"} checked={p.email} onChange={(e) => setPrefs({ ...prefs, [cat]: { ...p, email: e.target.checked } })} /></td>
+            <td className="pl-2"><input type="checkbox" className="h-5 w-5" aria-label={`${cat} phone`} disabled={cat === "security"} checked={cat === "security" || !!p.push} onChange={(e) => setPrefs({ ...prefs, [cat]: { ...p, push: e.target.checked } })} /></td>
           </tr>
         ))}</tbody>
       </table>
@@ -208,6 +212,7 @@ function NotificationPrefs({ me }: { me: Me }) {
       <ErrorNotice error={error} />
       <Button className="mt-3" busy={busy} onClick={() => run(async () => { await api("/account/notification-prefs", { method: "PUT", body: { prefs } }); setSaved(true); qc.invalidateQueries({ queryKey: ["me"] }); })}>Save</Button>
     </Card>
+    </div>
   );
 }
 

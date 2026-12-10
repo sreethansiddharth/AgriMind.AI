@@ -21,6 +21,10 @@ const RULES: Rule[] = [
   ["POST", r("/expert-cases/:id/messages"), null],
   ["POST", r("/auth/reauth"), null],
   ["POST", r("/auth/mfa/step-up"), null],
+  ["POST", r("/notifications/push/subscribe"), null],
+  ["POST", r("/notifications/push/test"), null],
+  ["POST", r("/notifications/push/unsubscribe"), null],
+  ["DELETE", r("/notifications/push/subscriptions/:id"), null],
 
   // Sign-in and account
   ["POST", r("/auth/login"), m("Signed in", "Welcome back to AgriMind.")],
@@ -105,5 +109,7 @@ export function successMessage(method: string, path: string): Msg {
 /** Requests whose failures the page already explains, or that fail as part of normal flow. */
 export function isQuietError(method: string, path: string): boolean {
   const clean = path.split("?")[0];
+  // The phone notifications panel shows its own failure messages.
+  if (method !== "GET" && clean.startsWith("/notifications/push/")) return true;
   return clean === "/auth/refresh" || clean === "/auth/me" || (method === "GET" && clean.startsWith("/auth/"));
 }
