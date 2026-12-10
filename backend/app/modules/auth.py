@@ -143,6 +143,13 @@ def _new_refresh(db, session: Session) -> str:
     return raw
 
 
+def _full_prefs(stored: dict | None) -> dict:
+    """Stored choices over the defaults, per category and per channel: older rows have no "push" key."""
+    stored = stored or {}
+    defaults = default_prefs()
+    return {**defaults, **stored, **{c: {**d, **(stored.get(c) or {})} for c, d in defaults.items()}}
+
+
 def me_payload(db, user: User, session: Session | None = None) -> dict:
     profile = db.get(UserProfile, user.id)
     orgs = db.execute(select(Organisation, OrganisationMember).join(
@@ -170,7 +177,7 @@ def me_payload(db, user: User, session: Session | None = None) -> dict:
             "district": profile.district if profile else None,
             "locality": profile.locality if profile else None,
             "units": profile.units if profile else "acre",
-            "notification_prefs": {**default_prefs(), **(profile.notification_prefs or {})} if profile else default_prefs(),
+            "notification_prefs": _full_prefs(profile.notification_prefs if profile else None),
         },
         "organisations": [{"id": o.id, "name": o.name, "role": m.role, "status": m.status} for o, m in orgs],
         "session": {"id": session.id, "mfa_verified": bool(session.mfa_verified_at)} if session else None,

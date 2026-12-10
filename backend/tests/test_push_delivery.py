@@ -353,6 +353,17 @@ def test_prefs_endpoint_saves_push(sender):
     assert prefs["task"]["push"] is True  # untouched category keeps its default
 
 
+def test_me_fills_every_channel_for_prefs_saved_before_push(sender):
+    api = make_user("oldprefs@example.com")
+    set_prefs(_user_id("oldprefs@example.com"), {"task": {"in_app": False, "email": False},
+                                                "order": {"in_app": True, "email": True},
+                                                "weather": {"in_app": True, "email": False, "push": False}})
+    prefs = api.get("/api/v1/auth/me").json()["profile"]["notification_prefs"]
+    assert prefs["task"] == {"in_app": False, "email": False, "push": True}  # default-push category
+    assert prefs["order"] == {"in_app": True, "email": True, "push": False}  # not a default-push category
+    assert prefs["weather"]["push"] is False  # a saved choice stays
+
+
 def test_new_device_alert_has_safe_push_text(sender):
     chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     firefox = "Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0"
