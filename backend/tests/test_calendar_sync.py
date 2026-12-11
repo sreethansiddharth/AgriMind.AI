@@ -185,13 +185,44 @@ def test_harvest_long_after_the_window_still_adds_the_storage_job():
     assert (jobs(cycle)["after"].status, jobs(cycle)["after"].due_date) == ("done", TODAY)
 
 
-def test_jobs_whose_window_has_ended_are_cancelled():
+def test_a_moved_job_whose_new_window_has_ended_is_cancelled():
     api, farm, field = setup_field("cal-ended@example.com")
     cycle = add_cycle(api, farm, field, days(30))
-    run_sync(cycle, today=days(30 + 12))  # the sowing window ends on this day
+    run_sync(cycle, move=True, today=days(30 + 12))  # the sowing window ends on this day
     made = jobs(cycle)
     assert made["plough"].status == made["sow"].status == "cancelled"
     assert made["water"].status == "open" and made["water"].due_date == days(30 + 12)
+
+
+def test_overdue_jobs_stay_open_until_the_date_or_the_crop_changes():
+    api, farm, field = setup_field("cal-overdue@example.com")
+    cycle = add_cycle(api, farm, field, days(30))
+    due = {k: t.due_date for k, t in jobs(cycle).items()}
+    with database.SessionLocal() as db:  # as if the season had run on while those jobs stayed open
+        db.get(CropCycle, uuid.UUID(cycle["id"])).sowing_date = days(-90)
+        db.commit()
+    run_backfill()  # a server restart
+    patch_cycle(api, farm, cycle, notes="running late")
+    run_sync(cycle, today=days(400))
+    after = jobs(cycle)
+    assert {t.status for t in after.values()} == {"open"}
+    assert {k: t.due_date for k, t in after.items()} == due
+
+
+def test_deleted_field_or_farm_gets_no_new_or_reopened_jobs():
+    for email, model, row in (("cal-gonefield@example.com", Field, 2), ("cal-gonefarm@example.com", Farm, 1)):
+        api, farm, field = setup_field(email)
+        cycle = add_cycle(api, farm, field, days(30))
+        made = jobs(cycle)
+        with database.SessionLocal() as db:
+            db.delete(db.get(Task, made["care"].id))  # a stage with no task yet
+            db.get(Task, made["sow"].id).status = "cancelled"
+            db.get(model, uuid.UUID((farm, field)[row - 1]["id"])).deleted_at = utcnow()
+            db.commit()
+        run_sync(cycle, move=True)
+        after = jobs(cycle)
+        assert "care" not in after and after["sow"].status == "cancelled", model
+        assert after["water"].status == "open", model  # nothing extra is cancelled
 
 
 def test_cancel_cycle_jobs_leaves_finished_and_farmer_tasks():
