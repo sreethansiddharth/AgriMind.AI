@@ -559,7 +559,8 @@ def create_task(farm_id: uuid.UUID, body: TaskIn, ctx: AuthContext = Depends(get
 @router.patch("/tasks/{task_id}")
 def update_task(task_id: uuid.UUID, body: TaskPatch, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     t = db.get(Task, task_id)
-    if not t or t.dismissed:
+    # a hidden suggested job (removed, or cancelled by the calendar) must not be revived from a stale screen
+    if not t or t.dismissed or (t.suggested and t.status == "cancelled"):
         raise not_found("Task")
     farm, perms = get_farm_for(db, ctx.user, t.farm_id, "task.read")
     manage = "task.manage" in perms
@@ -569,6 +570,11 @@ def update_task(task_id: uuid.UUID, body: TaskPatch, ctx: AuthContext = Depends(
     changes = body.model_dump(exclude_unset=True)
     if not manage and set(changes) - {"status", "completion_note"}:
         raise AppError(403, "forbidden", "You can only update the status of your own tasks")
+    if t.suggested and changes.get("status") == "cancelled":  # for a suggested job this removes it for good
+        if not manage:
+            raise AppError(403, "forbidden", "You cannot cancel a suggested job")
+        if t.status == "done":
+            raise bad_request("A finished job cannot be cancelled")
     for k, v in changes.items():
         setattr(t, k, v)
     if t.suggested and changes.get("status") == "cancelled":

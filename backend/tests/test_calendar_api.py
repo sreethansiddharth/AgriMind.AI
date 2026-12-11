@@ -126,3 +126,55 @@ def test_deleting_a_field_cancels_its_jobs():
     assert made and all(t.status == "cancelled" and not t.dismissed for t in made.values())
     assert set(listed(api, farm)) == {own["id"], str(plough.id)}
     assert row(own["id"]).status == "open"
+
+
+def set_status(who, task_id, status: str):
+    return who.patch(f"/api/v1/tasks/{task_id}", json={"status": status})
+
+
+def test_worker_cannot_cancel_a_suggested_job():
+    api, farm, field = setup_field("api-wcancel@example.com")
+    cycle = add_cycle(api, farm, field, days(30))
+    worker, worker_id = add_worker(api, farm, "api-wcancel-worker@example.com")
+    sow = jobs(cycle)["sow"]
+    assert api.patch(f"/api/v1/tasks/{sow.id}", json={"assignee_id": worker_id}).status_code == 200
+    assert set_status(worker, sow.id, "cancelled").status_code == 403
+    assert row(sow.id).status == "open" and not row(sow.id).dismissed
+    assert set_status(worker, sow.id, "in_progress").status_code == 200
+    assert set_status(worker, sow.id, "done").status_code == 200
+    own = own_task(api, farm, assignee_id=worker_id)
+    assert set_status(worker, own["id"], "cancelled").status_code == 200
+    assert row(own["id"]).status == "cancelled" and not row(own["id"]).dismissed
+
+
+def test_a_hidden_suggested_job_cannot_be_revived():
+    api, farm, field = setup_field("api-stale@example.com")
+    cycle = add_cycle(api, farm, field, days(30))
+    made = jobs(cycle)
+    dismissed, system = made["sow"], made["plough"]
+    assert set_status(api, dismissed.id, "cancelled").status_code == 200
+    patch_cycle(api, farm, cycle, status="abandoned")
+    assert row(system.id).status == "cancelled" and not row(system.id).dismissed
+    for task in (dismissed, system):
+        for status in ("open", "done", "cancelled"):
+            assert set_status(api, task.id, status).status_code == 404
+        assert row(task.id).status == "cancelled"
+    assert not row(system.id).dismissed  # still the calendar's to bring back
+    # a cancelled task of the farmer's own stays editable
+    own = own_task(api, farm)
+    assert set_status(api, own["id"], "cancelled").status_code == 200
+    assert set_status(api, own["id"], "open").status_code == 200
+
+
+def test_a_done_suggested_job_cannot_be_cancelled():
+    api, farm, field = setup_field("api-done@example.com")
+    cycle = add_cycle(api, farm, field, days(30))
+    sow = jobs(cycle)["sow"]
+    finish(api, sow)
+    r = set_status(api, sow.id, "cancelled")
+    assert r.status_code == 400, r.text
+    assert row(sow.id).status == "done" and not row(sow.id).dismissed
+    assert listed(api, farm)[str(sow.id)]["status"] == "done"
+    own = own_task(api, farm)
+    assert set_status(api, own["id"], "done").status_code == 200
+    assert set_status(api, own["id"], "cancelled").status_code == 200
