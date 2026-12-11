@@ -31,7 +31,7 @@ npm run dev
 - **Payments** use a dev simulator that sends a *signed webhook* through the real verification path.
 - **Tests:** `cd backend && .venv/Scripts/python -m pytest` (more than 200 tests: auth, RBAC/tenant isolation, MFA/admin,
   audit-chain tampering, billing webhooks/idempotency (skipped while billing is switched off), uploads, Plant Doctor, escalation, irrigation, soil, crop advisor, assistant,
-  shop, market, phone notifications, production safety check). The last full run was 348 passed and 9 skipped.
+  shop, market, phone notifications, production safety check). The last full run was 428 passed and 9 skipped.
 
 ## What is built
 
@@ -237,17 +237,24 @@ Open a farm and choose the **Calendar** tab. It lists the farm's jobs under Toda
 jobs assigned to them, and suggested jobs are not assigned to anyone when they are created.
 
 **The dates are general estimates by crop type, not advice for your field.** They are counted from the crop's "Sowing / transplanting date";
-weather, soil, variety and local practice are not taken into account.
+weather, soil, variety and local practice are not taken into account. "Today" is the date on the farm, and a sowing date more than 2 years
+ahead is refused.
 
 **Where jobs come from.** Adding a crop with a sowing date, growing or planned, creates jobs such as land preparation, sowing, watering,
 weeding, pest check, harvest and storage. A crop without a date gets none, and a job whose time has already passed is not created. Tree and
 other perennial crops get only planting-year jobs (preparation, planting, watering, care). Crops recorded before the calendar existed get
 their jobs when the server starts. Overdue jobs stay listed, also after a restart.
 
+**Crops recorded late.** Of the stages that have already started, only the most recently started one gets a job, dated today, and only while
+it is still running. The earlier ones get none, so a watering or weeding check that is also due then will be missing: add your own task if you
+need it. A crop still marked "Planned" after its sowing date gets only the land preparation and sowing jobs that are still due; the rest
+follow when it is marked as growing. The app has no button for that yet: if the crop has been sown, abandon the planned crop and add it
+again as "Growing now".
+
 **Changing things.** Use the buttons on the crop's row under **Fields & crops** (shown for growing and planned crops):
 
-- **Change sowing date** re-dates the unfinished suggested jobs, including dates you changed by hand. Jobs whose new time is already over are
-  removed, and ones the calendar had removed earlier can come back.
+- **Change sowing date** re-dates the unfinished suggested jobs, including dates you changed by hand. Jobs whose new time is already over, or
+  whose stage started before a later one, are removed, and ones the calendar had removed earlier can come back.
 - **Record harvest** (growing crops) removes the other unfinished suggested jobs and keeps the storage and selling job, dated to the harvest.
 - **Abandon crop** removes its unfinished suggested jobs. Deleting the field does the same.
 

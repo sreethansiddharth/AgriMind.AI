@@ -203,7 +203,8 @@ def org_dashboard(org_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: D
         trend.append({"week_start": start.isoformat(),
                       "cases": sum(1 for c in cases if start <= c.created_at.date() < end)})
     overdue = db.scalar(select(func.count()).select_from(Task).where(Task.farm_id.in_(farm_ids), Task.status.in_(["open", "in_progress"]),
-                                                                     Task.due_date < today))
+                                                                     Task.due_date < today,
+                                                                     Task.suggested.is_not(True)))  # never ticked is not overdue
     return {**out,
             "acreage_by_unit": dict(area),
             "crops": [{"crop_code": k, "crop_name": names.get(k, k), "active_cycles": v} for k, v in crops.most_common()],

@@ -22,6 +22,7 @@ class Job:
 
 STAGE_SHORT: dict[str, str] = {"plough": "land preparation", "sow": "sowing", "water": "watering check", "care": "weeding",
                                "protect": "pest check", "grow": "growth check", "harvest": "harvest", "after": "storage and selling"}
+_TO_MILL = "Sending to the mill"  # sugarcane is not stored
 _KIND = {"sow": "planting", "water": "irrigation", "protect": "scouting", "grow": "scouting", "harvest": "harvesting"}
 _PERENNIAL_STAGES = ("plough", "sow", "water", "care")  # only the planting year; later years do not follow from a sowing date
 # catalogue codes that the guide knows under another code
@@ -57,6 +58,22 @@ _STEPS: dict[str, dict[str, list[str]]] = {
         "care": ["Tie the canes to the support wires, and prune only as local advice suggests for your type.", "Keep the rows weed-free.",
                  "Feed according to soil and leaf tests and local advice."],
     },
+    "grape": {
+        "sow": ["Method: plant healthy, certified cuttings or young vines from a reliable nursery.",
+                "Plant at the same depth as in the nursery, firm the soil and water in well.",
+                "Put up supports for the vines, and protect them from animals."],
+        "water": ["Young vines need regular watering for the first seasons.",
+                  "Mulch around the base of the vines, not touching the stem, to hold moisture."],
+        "care": ["Train the vines on their supports, and prune only as local advice suggests for your type.",
+                 "Keep the ground around the vines weed-free.", "Feed according to soil and leaf tests and local advice."],
+    },
+    "blueberry": {
+        "sow": ["Method: plant healthy, certified young bushes from a reliable nursery.",
+                "Plant at the same depth as in the nursery, firm the soil and water in well.", "Protect young bushes from animals."],
+        "water": ["Young bushes need regular watering for the first seasons.", "Mulch around the base of the bushes to hold moisture."],
+        "care": ["Prune the bushes only as local advice suggests for your type.", "Keep the ground around the bushes weed-free.",
+                 "Feed according to soil and leaf tests and local advice."],
+    },
     "rice": {
         "water": ["Keep shallow standing water in the field, or use alternate wetting and drying, as local advice suggests.",
                   "Do not let the field dry out around flowering.", "Drain the field before harvest."],
@@ -66,10 +83,15 @@ _STEPS: dict[str, dict[str, list[str]]] = {
                   "Record weight and costs, then plan next season's rotation."],
     },
 }
-_TITLES = {("coconut", "care"): "Care and feeding", ("oil_palm", "care"): "Care and feeding"}
+_TITLES = {("coconut", "care"): "Care and feeding", ("oil_palm", "care"): "Care and feeding", ("sugarcane", "after"): _TO_MILL}
 # harvested for leaves, roots, bulbs or stems, so flowering and filling are not their critical watering times
 _NOT_FOR_SEED_OR_FRUIT = {"lettuce", "cabbage", "carrot", "onion", "garlic", "potato", "sweet_potato", "cassava", "yam", "turmeric",
                           "sugar_beet", "sugarcane", "tobacco"}
+
+
+def push_name(key: str, title: str) -> str:
+    """The stage's name on a lock screen: always one of our own fixed words, whatever the title says."""
+    return _TO_MILL.lower() if key == "after" and title.startswith(_TO_MILL) else STAGE_SHORT[key]
 
 
 def _steps(code: str, key: str, steps: list[str]) -> list[str]:

@@ -130,7 +130,7 @@ function CycleForm({ farm, fieldId, onDone }: { farm: any; fieldId: string; onDo
           options={(crops.data?.items ?? []).map((c: any) => ({ value: c.code, label: c.local_names?.hi ? `${c.name} (${c.local_names.hi})` : c.name }))} />
         <Input label="Variety" value={f.variety} onChange={(e) => set("variety", e.target.value)} />
         <Select label="Season" value={f.season} onChange={(e) => set("season", e.target.value)} placeholder="—" options={["kharif", "rabi", "zaid", "perennial"].map((s) => ({ value: s, label: label(s) }))} />
-        <Input label="Sowing / transplanting date" type="date" max={f.status === "active" ? today() : undefined} value={f.sowing_date} onChange={(e) => set("sowing_date", e.target.value)} />
+        <Input label="Sowing / transplanting date" type="date" max={f.status === "active" ? localToday() : undefined} value={f.sowing_date} onChange={(e) => set("sowing_date", e.target.value)} />
         <Select label="Status" value={f.status} onChange={(e) => set("status", e.target.value)} options={[{ value: "active", label: "Growing now" }, { value: "planned", label: "Planned" }]} />
       </div>
       <ErrorNotice error={error} />
@@ -142,7 +142,7 @@ function CycleForm({ farm, fieldId, onDone }: { farm: any; fieldId: string; onDo
 function CycleRow({ farm, cycle, onChange }: { farm: any; cycle: any; onChange: () => void }) {
   const [editing, setEditing] = useState<"harvest" | "sowing" | null>(null);
   const [sown, setSown] = useState("");
-  const [h, setH] = useState({ harvest_date: today(), yield_quantity: "", yield_unit: "quintal" });
+  const [h, setH] = useState({ harvest_date: localToday(), yield_quantity: "", yield_unit: "quintal" });
   const { busy, error, run } = useAction();
   const canChange = farm.permissions.includes("crop.manage") && (cycle.status === "planned" || cycle.status === "active");
   const patch = (body: object) => run(async () => {
@@ -190,7 +190,7 @@ function CycleRow({ farm, cycle, onChange }: { farm: any; cycle: any; onChange: 
         <form className="mt-2 grid gap-2 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault();
           patch({ status: "harvested", harvest_date: h.harvest_date, yield_quantity: h.yield_quantity ? Number(h.yield_quantity) : null, yield_unit: h.yield_quantity ? h.yield_unit : null });
         }}>
-          <Input label="Harvest date" type="date" max={today()} value={h.harvest_date} onChange={(e) => setH({ ...h, harvest_date: e.target.value })} />
+          <Input label="Harvest date" type="date" max={localToday()} value={h.harvest_date} onChange={(e) => setH({ ...h, harvest_date: e.target.value })} />
           <Input label="Yield" type="number" min="0" step="0.01" value={h.yield_quantity} onChange={(e) => setH({ ...h, yield_quantity: e.target.value })} />
           <Select label="Unit" value={h.yield_unit} onChange={(e) => setH({ ...h, yield_unit: e.target.value })} options={["kg", "quintal", "tonne"]} />
           <div className="flex items-end gap-2"><Button type="submit" busy={busy}>Save</Button><Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button></div>

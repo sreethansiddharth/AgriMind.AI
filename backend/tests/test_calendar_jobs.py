@@ -93,7 +93,7 @@ def test_no_perennial_is_told_to_thin_fruit_in_the_planting_year():
             assert "fruit sets" not in jobs["care"].description, code
 
 
-@pytest.mark.parametrize("code", ["tea", "coconut", "oil_palm", "raspberry"])
+@pytest.mark.parametrize("code", ["tea", "coconut", "oil_palm", "raspberry", "grape", "blueberry"])
 def test_plants_that_are_not_trees_get_no_tree_advice(code):
     text = " ".join(f"{j.title} {j.description}" for j in stage_jobs(code, code)).lower()
     for wrong in ("young trees", "under the tree", "trunk", "stake", "grafted", "shape young trees", "the tree "):
@@ -108,6 +108,7 @@ def test_palm_and_raspberry_wording():
 
 
 def test_sugarcane_goes_to_the_mill_instead_of_storage():
+    assert {j.key: j for j in stage_jobs("sugarcane", "Sugarcane")}["after"].title == "Sending to the mill: Sugarcane"
     after = _text("sugarcane", "after")
     assert "mill or jaggery unit" in after and "before cutting" in after and "record weight and costs" in after
     for wrong in ("dry or cool", "bags", "before deciding when to sell"):

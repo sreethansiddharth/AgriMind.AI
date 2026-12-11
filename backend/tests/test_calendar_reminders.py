@@ -58,7 +58,7 @@ def test_one_message_per_person_per_day():
     assert run() == 0
     assert run(IST_8AM + timedelta(hours=6)) == 0
     (n,) = sent(uid)
-    assert n.category == "task" and n.body == "1 job(s) today: Water the beans"
+    assert n.category == "task" and n.body == "1 farm job due: Water the beans"
     assert n.link == f"/farms/{farm['id']}?tab=tasks"
     assert (uid, TODAY) in recorded()
     assert run(IST_8AM + timedelta(days=1)) == 1
@@ -100,10 +100,19 @@ def test_push_text_has_no_farmer_written_text(sender):  # noqa: F811
     assert run() == 1
     (call,) = sender.calls
     payload = call[1]
-    assert payload["title"] == "Farm jobs" and payload["body"] == "3 job(s) today: sowing"
+    assert payload["title"] == "Farm jobs" and payload["body"] == "3 farm jobs due: sowing"
     assert payload["url"] == f"/farms/{farm['id']}?tab=tasks"
     assert "Ramesh" not in payload["title"] + payload["body"]
     assert "Pay Ramesh" in sent(uid)[0].body
+
+
+def test_push_text_for_sugarcane_says_mill_not_storage(sender):  # noqa: F811
+    _, farm, uid = setup()
+    add_sub(uid, _session_ids(uid)[0])
+    add_task(farm, uid, "Sending to the mill: Sugarcane", suggest_key="after", suggested=True)
+    sender.calls.clear()
+    assert run() == 1
+    assert sender.calls[0][1]["body"] == "1 farm job due: sending to the mill"
 
 
 def test_push_text_with_only_the_farmers_own_jobs(sender):  # noqa: F811
@@ -112,7 +121,7 @@ def test_push_text_with_only_the_farmers_own_jobs(sender):  # noqa: F811
     add_task(farm, uid, "Pay Ramesh")
     sender.calls.clear()
     assert run() == 1
-    assert sender.calls[0][1]["body"] == "1 job(s) today"
+    assert sender.calls[0][1]["body"] == "1 farm job due"
 
 
 def test_several_farms_link_to_the_dashboard_and_only_three_titles():
@@ -123,7 +132,7 @@ def test_several_farms_link_to_the_dashboard_and_only_three_titles():
     add_task(other, uid, "Job 5")
     assert run() == 1
     (n,) = sent(uid)
-    assert n.body == "5 job(s) today: Job 1, Job 2, Job 3, and 2 more"
+    assert n.body == "5 farm jobs due: Job 1, Job 2, Job 3, and 2 more"
     assert n.link == "/dashboard"
 
 
@@ -157,7 +166,7 @@ def test_fourteen_days_overdue_and_in_progress_are_included():
     _, farm, uid = setup()
     add_task(farm, uid, "Late", TODAY - timedelta(days=14), status="in_progress")
     assert run() == 1
-    assert sent(uid)[0].body == "1 job(s) today: Late"
+    assert sent(uid)[0].body == "1 farm job due: Late"
 
 
 def test_assignee_gets_it_not_the_creator():
@@ -228,8 +237,8 @@ def test_creator_fallback_needs_task_manage_an_assignee_only_task_read():
     add_task(farm, uid, "Given to the viewer", assignee_id=others["viewer"])
     assert run() == 2
     assert sent(others["worker"]) == []  # demoted since making the task: the task list no longer shows it to them
-    assert sent(others["viewer"])[0].body == "1 job(s) today: Given to the viewer"
-    assert sent(others["manager"])[0].body == "1 job(s) today: Made by the manager"
+    assert sent(others["viewer"])[0].body == "1 farm job due: Given to the viewer"
+    assert sent(others["manager"])[0].body == "1 farm job due: Made by the manager"
 
 
 @pytest.mark.parametrize("status", ["suspended", "deletion_requested", "deleted"])

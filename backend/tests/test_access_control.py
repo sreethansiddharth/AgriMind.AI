@@ -1,4 +1,8 @@
 """Role boundaries and cross-tenant isolation (IDOR) tests."""
+from sqlalchemy import select
+
+from app.core import database
+from app.models import Task
 from tests.conftest import admin_with_mfa, create_farm, leaf_image, make_user
 
 
@@ -74,6 +78,12 @@ def test_organisation_sees_only_linked_farms_after_owner_consent():
     assert fpo.patch(f"/api/v1/farms/{farm['id']}", json={"name": "X"}).status_code == 403
     dash = fpo.get(f"/api/v1/organisations/{org['id']}/dashboard").json()
     assert dash["farms"] == 1
+    for title in ("Mend the pump", "Suggested and never ticked"):
+        assert farmer.post(f"/api/v1/farms/{farm['id']}/tasks", json={"title": title, "due_date": "2020-01-01"}).status_code == 201
+    with database.SessionLocal() as db:
+        db.scalar(select(Task).where(Task.title == "Suggested and never ticked")).suggested = True
+        db.commit()
+    assert fpo.get(f"/api/v1/organisations/{org['id']}/dashboard").json()["tasks_overdue"] == 1
     # Ordinary member cannot see organisation reports
     assert farmer.get(f"/api/v1/organisations/{org['id']}/dashboard").status_code == 403
     # Unlinking removes access

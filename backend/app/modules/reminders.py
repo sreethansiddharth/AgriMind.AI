@@ -7,7 +7,7 @@ import logging
 import threading
 import time
 import uuid
-from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import and_, func, or_, select
@@ -19,7 +19,7 @@ from app.core.database import utcnow
 from app.core.deps import accessible_farm_ids
 from app.models import CalendarReminder, Farm, FarmMember, Field, Task, User
 from app.modules.notifications import notify
-from app.reference.crop_calendar import STAGE_SHORT
+from app.reference.crop_calendar import STAGE_SHORT, push_name
 
 log = logging.getLogger("agrimind.reminders")
 
@@ -47,6 +47,11 @@ def farm_zone(farm: Farm) -> tzinfo:
     return UTC
 
 
+def farm_today(farm: Farm) -> date:
+    """The date on the farm, which can be a day ahead of the server's."""
+    return utcnow().astimezone(farm_zone(farm)).date()
+
+
 def _candidates(db: DbSession) -> dict[uuid.UUID, set[uuid.UUID]]:
     """Everyone who could get a reminder, with their farms: members, and whoever has an unfinished task."""
     found: dict[uuid.UUID, set[uuid.UUID]] = {}
@@ -71,14 +76,14 @@ def _due_tasks(db: DbSession, user_id: uuid.UUID, farm_ids: list[uuid.UUID], man
 
 
 def _message(tasks: list[Task]) -> dict:
-    count = f"{len(tasks)} job(s) today"
+    count = "1 farm job due" if len(tasks) == 1 else f"{len(tasks)} farm jobs due"
     body = f"{count}: " + ", ".join(t.title for t in tasks[:TITLES_SHOWN])
     if len(tasks) > TITLES_SHOWN:
         body += f", and {len(tasks) - TITLES_SHOWN} more"
     farms = {t.farm_id for t in tasks}
     link = f"/farms/{farms.pop()}?tab=tasks" if len(farms) == 1 else "/dashboard"
     # shown on a lock screen: only the calendar's fixed stage names, never a title or a name the farmer typed
-    stages = dict.fromkeys(STAGE_SHORT[t.suggest_key] for t in tasks if t.suggested and t.suggest_key in STAGE_SHORT)
+    stages = dict.fromkeys(push_name(t.suggest_key, t.title) for t in tasks if t.suggested and t.suggest_key in STAGE_SHORT)
     push_body = f"{count}: {', '.join(stages)}" if stages else count
     return {"title": "Farm jobs", "body": body, "link": link, "push_title": "Farm jobs", "push_body": push_body}
 

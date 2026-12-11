@@ -1,11 +1,13 @@
+import logging
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 
 from app.core import database
 from app.core.database import utcnow
 from app.models import CropCycle, Farm, Field, Task
+from app.modules import reminders
 from app.modules.calendar import backfill, cancel_cycle_jobs, sync_cycle
 from tests.conftest import create_farm, make_user
 
@@ -264,3 +266,118 @@ def test_backfill_covers_existing_cycles_and_is_idempotent():
     assert run_backfill() == len(jobs(live)) + len(jobs(planned)) > 0
     assert run_backfill() == 0
     assert all(jobs(c) == {} for c in skipped)
+
+
+def due_today(made) -> list[str]:
+    return [k for k, t in made.items() if t.due_date == TODAY]
+
+
+def test_late_recorded_crop_gets_only_the_latest_running_job():
+    api, farm, field = setup_field("cal-pile@example.com")
+    cycle = add_cycle(api, farm, field, days(-40), "active")
+    made = jobs(cycle)
+    assert set(made) == {"grow", "harvest", "after"}  # grow and pest check started together: the later stage wins
+    assert due_today(made) == ["grow"]
+    run_sync(cycle)
+    assert run_backfill() == 0
+    run_sync(cycle, today=days(80))  # the growth window is over: nothing older comes back
+    assert set(jobs(cycle)) == set(made)
+
+
+def test_moving_the_date_back_cancels_the_older_started_jobs():
+    api, farm, field = setup_field("cal-pile-move@example.com")
+    cycle = add_cycle(api, farm, field, days(30))
+    patch_cycle(api, farm, cycle, sowing_date=days(-40).isoformat(), status="active")
+    made = jobs(cycle)
+    assert {k for k, t in made.items() if t.status == "open"} == {"grow", "harvest", "after"}
+    assert {k for k, t in made.items() if t.status == "cancelled"} == {"plough", "sow", "water", "care", "protect"}
+    assert made["grow"].due_date == TODAY
+
+
+def test_planned_crop_past_its_sowing_date_gets_only_preparation_and_sowing():
+    api, farm, field = setup_field("cal-planned@example.com")
+    cycle = add_cycle(api, farm, field, days(-5))
+    made = jobs(cycle)
+    assert set(made) == {"sow"} and made["sow"].due_date == TODAY
+    assert run_backfill() == 0
+    patch_cycle(api, farm, cycle, notes="still waiting for rain")
+    assert set(jobs(cycle)) == {"sow"}
+    patch_cycle(api, farm, cycle, status="active")
+    assert set(jobs(cycle)) == {"sow", "water", "care", "protect", "grow", "harvest", "after"}
+
+    late = add_cycle(api, farm, field, days(-40))
+    assert jobs(late) == {}  # the sowing window is over
+    patch_cycle(api, farm, late, status="active")
+    assert set(jobs(late)) == {"grow", "harvest", "after"}
+
+
+def test_a_reopened_planned_crop_gets_its_other_jobs_back_on_activation():
+    api, farm, field = setup_field("cal-planned-reopen@example.com")
+    cycle = add_cycle(api, farm, field, days(30))
+    patch_cycle(api, farm, cycle, status="abandoned")
+    patch_cycle(api, farm, cycle, status="planned", sowing_date=days(-5).isoformat())
+    made = jobs(cycle)
+    assert {k for k, t in made.items() if t.status == "open"} == {"sow"}
+    patch_cycle(api, farm, cycle, status="active")
+    made = jobs(cycle)
+    assert {k for k, t in made.items() if t.status == "open"} == {"sow", "water", "care", "protect", "grow", "harvest", "after"}
+    assert made["water"].due_date == days(7)
+
+
+def test_one_bad_cycle_does_not_stop_backfill(caplog):
+    api, farm, field = setup_field("cal-bad@example.com")
+    with database.SessionLocal() as db:
+        owner = db.get(Farm, uuid.UUID(farm["id"])).created_by
+        ids = []
+        for sown in (date(9999, 12, 31), TODAY):  # the first overflows the date arithmetic
+            c = CropCycle(farm_id=uuid.UUID(farm["id"]), field_id=uuid.UUID(field["id"]), crop_code="rice", status="active",
+                          sowing_date=sown, created_by=owner)
+            db.add(c)
+            db.commit()
+            ids.append(str(c.id))
+    bad, good = ({"id": i} for i in ids)
+    with caplog.at_level(logging.WARNING, logger="agrimind.calendar"):
+        made = run_backfill()
+    assert made == len(jobs(good)) > 0 and jobs(bad) == {}
+    (record,) = [r for r in caplog.records if r.name == "agrimind.calendar"]
+    assert record.getMessage() == f"Calendar backfill for crop cycle {bad['id']} failed (OverflowError)"
+
+
+def test_a_crop_missing_from_the_catalogue_gets_no_jobs_and_loses_none():
+    api, farm, field = setup_field("cal-nocrop@example.com")
+    cycle = add_cycle(api, farm, field, days(30))
+    with database.SessionLocal() as db:
+        c = db.get(CropCycle, uuid.UUID(cycle["id"]))
+        c.crop_code = "no_such_crop"  # never flushed: the foreign key would refuse it
+        sync_cycle(db, c, move=True)
+        db.rollback()
+    assert {t.status for t in jobs(cycle).values()} == {"open"}
+
+
+def test_sowing_date_more_than_two_years_ahead_is_refused():
+    api, farm, field = setup_field("cal-far@example.com")
+    url = f"/api/v1/farms/{farm['id']}/crop-cycles"
+    body = {"field_id": field["id"], "crop_code": "rice", "status": "planned", "sowing_date": days(800).isoformat()}
+    r = api.post(url, json=body)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "bad_request", r.text
+    cycle = add_cycle(api, farm, field, days(700))
+    r = api.patch(f"{url}/{cycle['id']}", json={"sowing_date": "9999-12-31"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "bad_request", r.text
+    assert jobs(cycle)["sow"].due_date == days(700)
+
+
+def test_jobs_are_dated_with_the_farms_date_not_the_servers(monkeypatch):
+    monkeypatch.setattr(reminders, "utcnow", lambda: datetime(2027, 3, 1, 20, 0, tzinfo=UTC))  # already 2 March in India
+    farm_day = date(2027, 3, 2)
+    api, farm, field = setup_field("cal-zone@example.com")
+    sown = farm_day - timedelta(days=40)
+    synced = add_cycle(api, farm, field, None, "active")
+    filled = add_cycle(api, farm, field, None, "active")
+    with database.SessionLocal() as db:
+        for c in (synced, filled):
+            db.get(CropCycle, uuid.UUID(c["id"])).sowing_date = sown
+        db.commit()
+    run_sync(synced)
+    run_backfill()
+    assert jobs(synced)["grow"].due_date == jobs(filled)["grow"].due_date == farm_day
+    add_cycle(api, farm, field, farm_day, "active")  # today on the farm is not "in the future"
