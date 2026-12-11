@@ -146,8 +146,12 @@ function CycleRow({ farm, cycle, onChange }: { farm: any; cycle: any; onChange: 
   const { busy, error, run } = useAction();
   const canChange = farm.permissions.includes("crop.manage") && (cycle.status === "planned" || cycle.status === "active");
   const patch = (body: object) => run(async () => {
-    await api(`/farms/${farm.id}/crop-cycles/${cycle.id}`, { method: "PATCH", body });
-    setEditing(null); onChange();
+    try {
+      await api(`/farms/${farm.id}/crop-cycles/${cycle.id}`, { method: "PATCH", body });
+      setEditing(null);
+    } finally {
+      onChange();  // after a failure too: the crop may have changed, or the server saved it and the reply was lost
+    }
   });
   const abandon = async () => {
     const ok = await confirmToast({ title: `Abandon ${cycle.crop_name}?`, description: "Its unfinished suggested jobs will be removed from the calendar.", confirmLabel: "Abandon crop", danger: true });

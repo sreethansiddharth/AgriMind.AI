@@ -6,7 +6,7 @@ import { useMe } from "../lib/auth";
 import { groupTasks, isFinished, localToday } from "../lib/calendar";
 import { confirmToast } from "../lib/toast";
 import { fmtDate, label } from "../lib/util";
-import { Badge, Button, Card, Empty, ErrorNotice, Input, Select, Spinner, useAction } from "./ui";
+import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, Select, Spinner, useAction } from "./ui";
 
 const SECTIONS = [["today", "Today"], ["week", "Next 7 days"], ["later", "Later"], ["done", "Done"]] as const;
 
@@ -18,15 +18,24 @@ export default function Calendar({ farm }: { farm: any }) {
   const refresh = () => qc.invalidateQueries({ queryKey: ["tasks", farm.id] });
   const todayIso = localToday();
   let body;
-  if (tasks.isLoading) body = <Spinner />;
-  else if (!tasks.data) body = <ErrorNotice error={tasks.error} />;
+  if (!tasks.data) {
+    if (tasks.error) body = <ErrorNotice error={tasks.error} />;
+    // offline with nothing cached, the query waits for the connection instead of failing
+    else if (tasks.fetchStatus === "paused") body = <Notice tone="warn" title="You're offline">Your jobs will show when the connection is back.</Notice>;
+    else body = <Spinner />;
+  }
   else if (!tasks.data.items.length) {
     body = <Empty title={can("task.manage") ? "No jobs yet. Add a crop with its sowing date to get a season plan." : "No jobs are assigned to you yet."} />;
   } else {
     const groups = groupTasks<any>(tasks.data.items, todayIso);
+    // two fields with the same crop have jobs with the same title: add the field so each control has its own name
+    const nameOf = (t: any) => {
+      const field = farm.fields.find((x: any) => x.id === t.field_id);
+      return field && tasks.data.items.some((o: any) => o.title === t.title && o.field_id !== t.field_id) ? `${t.title} (${field.name})` : t.title;
+    };
     body = SECTIONS.map(([key, title]) => groups[key].length > 0 && (
       <Card key={key} title={title}>
-        <ul className="divide-y">{groups[key].map((t) => <Job key={t.id} farm={farm} task={t} todayIso={todayIso} refresh={refresh} />)}</ul>
+        <ul className="divide-y">{groups[key].map((t) => <Job key={t.id} farm={farm} task={t} name={nameOf(t)} todayIso={todayIso} refresh={refresh} />)}</ul>
       </Card>
     ));
   }
@@ -38,7 +47,7 @@ export default function Calendar({ farm }: { farm: any }) {
   );
 }
 
-function Job({ farm, task, todayIso, refresh }: { farm: any; task: any; todayIso: string; refresh: () => Promise<void> }) {
+function Job({ farm, task, name, todayIso, refresh }: { farm: any; task: any; name: string; todayIso: string; refresh: () => Promise<void> }) {
   const { data: me } = useMe();
   const [draft, setDraft] = useState<string | null>(null);  // an edited, unsaved due date
   const [busy, setBusy] = useState(false);
@@ -47,7 +56,8 @@ function Job({ farm, task, todayIso, refresh }: { farm: any; task: any; todayIso
   const finished = isFinished(task);
   const canTick = !finished && (manage || (mine && farm.permissions.includes("task.update_own")));
   const field = farm.fields.find((x: any) => x.id === task.field_id);
-  const changed = draft !== null && draft !== (task.due_date ?? "");
+  const saved: string = task.due_date ?? "";
+  const changed = draft !== null && draft !== saved;
 
   // The list is reloaded after a failure too: the job may have been removed or moved since it was loaded.
   const send = async (method: "PATCH" | "DELETE", body?: object) => {
@@ -62,14 +72,14 @@ function Job({ farm, task, todayIso, refresh }: { farm: any; task: any; todayIso
     setBusy(false);
   };
   const remove = async () => {
-    const ok = await confirmToast({ title: `Remove "${task.title}"?`, description: task.suggested ? "It will not be suggested again." : "This cannot be undone.", confirmLabel: "Remove", danger: true });
+    const ok = await confirmToast({ title: `Remove "${name}"?`, description: task.suggested ? "It will not be suggested again." : "This cannot be undone.", confirmLabel: "Remove", danger: true });
     if (ok) await send("DELETE");
   };
 
   return (
     <li className="flex items-start gap-3 py-3">
       {canTick ? (
-        <button type="button" aria-label={`Mark done: ${task.title}`} title="Mark done" disabled={busy} onClick={() => send("PATCH", { status: "done" })}
+        <button type="button" aria-label={`Mark done: ${name}`} title="Mark done" disabled={busy} onClick={() => send("PATCH", { status: "done" })}
           className="group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-leaf-300 text-leaf-700 transition hover:bg-leaf-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500 disabled:opacity-50">
           <Check className="h-5 w-5 opacity-25 group-hover:opacity-100" aria-hidden />
         </button>
@@ -86,19 +96,19 @@ function Job({ farm, task, todayIso, refresh }: { farm: any; task: any; todayIso
         </p>
         {task.description && (
           <details className="text-sm">
-            <summary className="cursor-pointer py-1 font-semibold text-leaf-700">Details<span className="sr-only">: {task.title}</span></summary>
-            <p className="whitespace-pre-line text-gray-700">{task.description}</p>
+            <summary className="cursor-pointer py-1 font-semibold text-leaf-700">Details<span className="sr-only">: {name}</span></summary>
+            <p className="whitespace-pre-line break-words text-gray-700">{task.description}</p>
           </details>
         )}
         {manage && (
           <div className="flex flex-wrap items-end gap-2">
             {!finished && (
-              <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (changed) send("PATCH", { due_date: draft || null }); }}>
-                <div className="w-44"><Input label="Due date" aria-label={`Due date for ${task.title}`} type="date" value={draft ?? task.due_date ?? ""} onChange={(e) => setDraft(e.target.value)} /></div>
-                {changed && <Button type="submit" variant="secondary" busy={busy} aria-label={`Save date for ${task.title}`}>Save date</Button>}
+              <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (changed && draft) send("PATCH", { due_date: draft }); }}>
+                <div className="w-44"><Input label="Due date" aria-label={`Due date for ${name}`} type="date" value={draft ?? saved} onChange={(e) => setDraft(e.target.value === saved ? null : e.target.value)} /></div>
+                {changed && <Button type="submit" variant="secondary" busy={busy} disabled={!draft} aria-label={`Save date for ${name}`}>Save date</Button>}
               </form>
             )}
-            <Button type="button" variant="ghost" disabled={busy} aria-label={`Remove ${task.title}`} onClick={remove}>Remove</Button>
+            <Button type="button" variant="ghost" disabled={busy} aria-label={`Remove ${name}`} onClick={remove}>Remove</Button>
           </div>
         )}
       </div>
