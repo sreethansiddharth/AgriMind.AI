@@ -40,7 +40,7 @@ def test_no_pesticide_dose_or_invented_site_facts():
 
 
 def test_place_dependent_lines_are_left_out():
-    for code in ("rice", "mango"):
+    for code in ("wheat", "mango"):
         jobs = {j.key: j for j in stage_jobs(code, code.title())}
         assert len(jobs["water"].description.split("\n")) == 2
         assert jobs["sow"].description.startswith("Method: ")
@@ -80,3 +80,55 @@ def test_one_calendar_reminder_per_user_per_day():
             db.commit()
     finally:
         db.close()
+
+
+def _text(code, key):
+    return {j.key: j for j in stage_jobs(code, code.title())}[key].description.lower()
+
+
+def test_no_perennial_is_told_to_thin_fruit_in_the_planting_year():
+    for code, name, *_ in CATALOGUE:
+        jobs = {j.key: j for j in stage_jobs(code, name)}
+        if "protect" not in jobs:  # perennials stop at "care"
+            assert "fruit sets" not in jobs["care"].description, code
+
+
+@pytest.mark.parametrize("code", ["tea", "coconut", "oil_palm", "raspberry"])
+def test_plants_that_are_not_trees_get_no_tree_advice(code):
+    text = " ".join(f"{j.title} {j.description}" for j in stage_jobs(code, code)).lower()
+    for wrong in ("young trees", "under the tree", "trunk", "stake", "grafted", "shape young trees", "the tree "):
+        assert wrong not in text, wrong
+
+
+def test_palm_and_raspberry_wording():
+    for code in ("coconut", "oil_palm"):
+        assert "do not cut the growing point or green fronds" in _text(code, "care")
+        assert "pruning" not in {j.key: j for j in stage_jobs(code, code)}["care"].title.lower()
+    assert "support wires" in _text("raspberry", "care")
+
+
+def test_sugarcane_goes_to_the_mill_instead_of_storage():
+    after = _text("sugarcane", "after")
+    assert "mill or jaggery unit" in after and "before cutting" in after and "record weight and costs" in after
+    for wrong in ("dry or cool", "bags", "before deciding when to sell"):
+        assert wrong not in after, wrong
+    assert "rots in storage" not in _text("sugarcane", "harvest")
+    assert "rots in storage" in _text("wheat", "harvest")
+
+
+def test_rice_watering_is_for_paddy():
+    water = _text("rice", "water")
+    assert "shallow standing water" in water and "alternate wetting and drying" in water
+    assert "flowering" in water and "drain the field before harvest" in water
+    assert "less often" not in water
+
+
+@pytest.mark.parametrize("code", ["lettuce", "cabbage", "carrot", "onion", "garlic", "potato", "sugarcane", "tobacco"])
+def test_leaf_root_and_bulb_crops_have_no_flowering_watering_time(code):
+    water = _text(code, "water")
+    assert "flowering" not in water and "filling" not in water and "establish" in water
+
+
+def test_grow_has_no_vague_end_of_cycle_bracket():
+    assert "end of the cycle" not in _text("wheat", "grow")
+    assert "about 5 months." in _text("wheat", "grow")

@@ -29,12 +29,59 @@ _ALIASES = {"chilli": "pepper", "bell_pepper": "pepper", "sorghum": "jowar", "ra
 _DAYS_PER_MONTH = 30.4
 
 
-def _steps(key: str, steps: list[str]) -> list[str]:
-    if key == "water":
-        return steps[-2:]  # the earlier lines quote this site's rainfall
-    if key == "sow":
-        return steps[1:]  # the first line names the month for this place
-    return steps
+# lines are dropped by what they say, not by position: they claim things about this place, or do not apply in the planting year
+_DROPPED = ("Right time here", "Best planting time here", "mm of water", "Expected rain should cover", "Thin heavy fruit sets")
+
+# the guide writes for a typical crop; these replace its words where they are wrong for a particular one (catalogue codes)
+_PALM_STEPS = {
+    "sow": ["Method: plant certified, healthy palm seedlings from a reliable nursery.",
+            "Plant at the same depth as in the nursery, firm the soil and water in well.", "Protect young palms from animals."],
+    "water": ["Young palms need regular watering for the first seasons.", "Mulch around the base, not touching the stem, to hold moisture."],
+    "care": ["Do not cut the growing point or green fronds; remove only dead, dry fronds.", "Keep the ground around the palm weed-free.",
+             "Feed according to soil and leaf tests and local advice."],
+}
+_STEPS: dict[str, dict[str, list[str]]] = {
+    "coconut": _PALM_STEPS,
+    "oil_palm": _PALM_STEPS,
+    "tea": {
+        "sow": ["Method: plant certified, healthy young tea plants from a reliable nursery.",
+                "Plant at the same depth as in the nursery, firm the soil and water in well.", "Protect young plants from animals."],
+        "water": ["Young plants need regular watering for the first seasons.", "Mulch around the base, not touching the stem, to hold moisture."],
+        "care": ["Shape the young bushes into a low, even frame as local advice suggests.", "Keep the ground around the bushes weed-free.",
+                 "Feed according to soil and leaf tests and local advice."],
+    },
+    "raspberry": {
+        "sow": ["Method: plant healthy, certified canes or young plants from a reliable nursery.",
+                "Firm the soil and water in well.", "Put up posts and support wires for the canes, and protect the plants from animals."],
+        "water": ["Young plants need regular watering for the first seasons.", "Mulch around the base of the canes to hold moisture."],
+        "care": ["Tie the canes to the support wires, and prune only as local advice suggests for your type.", "Keep the rows weed-free.",
+                 "Feed according to soil and leaf tests and local advice."],
+    },
+    "rice": {
+        "water": ["Keep shallow standing water in the field, or use alternate wetting and drying, as local advice suggests.",
+                  "Do not let the field dry out around flowering.", "Drain the field before harvest."],
+    },
+    "sugarcane": {
+        "after": ["Arrange transport to the mill or jaggery unit before cutting.", "Send the cane there promptly after cutting; do not leave it lying.",
+                  "Record weight and costs, then plan next season's rotation."],
+    },
+}
+_TITLES = {("coconut", "care"): "Care and feeding", ("oil_palm", "care"): "Care and feeding"}
+# harvested for leaves, roots, bulbs or stems, so flowering and filling are not their critical watering times
+_NOT_FOR_SEED_OR_FRUIT = {"lettuce", "cabbage", "carrot", "onion", "garlic", "potato", "sweet_potato", "cassava", "yam", "turmeric",
+                          "sugar_beet", "sugarcane", "tobacco"}
+
+
+def _steps(code: str, key: str, steps: list[str]) -> list[str]:
+    if key in _STEPS.get(code, {}):
+        return _STEPS[code][key]
+    kept = [line for line in steps if not any(d in line for d in _DROPPED)]
+    if key == "water" and code in _NOT_FOR_SEED_OR_FRUIT:
+        kept = ["A critical time is while the crop is germinating or getting established." if line.startswith("Critical times") else line
+                for line in kept]
+    if key == "harvest" and code == "sugarcane":
+        kept = [line for line in kept if "rots in storage" not in line]
+    return [line.replace(" (to roughly the end of the cycle)", "") for line in kept]
 
 
 def stage_jobs(crop_code: str, crop_name: str) -> list[Job]:
@@ -46,7 +93,7 @@ def stage_jobs(crop_code: str, crop_name: str) -> list[Job]:
     guide = build_guide(code, crop, sow_month=None, cycle_months=None, cycle_rain_mm=None, avg_temp_c=None, needs_irrigation=None,
                         soil=None, country=None, category=CATEGORY.get(code, "other"), years_to_harvest=YEARS_TO_HARVEST.get(code),
                         perennial=perennial)
-    return [Job(key=s["key"], title=f"{s['title']}: {crop_name}", short=STAGE_SHORT[s["key"]],
-                description="\n".join(_steps(s["key"], s["steps"])), kind=_KIND.get(s["key"], "general"),
+    return [Job(key=s["key"], title=f"{_TITLES.get((crop_code, s['key']), s['title'])}: {crop_name}", short=STAGE_SHORT[s["key"]],
+                description="\n".join(_steps(crop_code, s["key"], s["steps"])), kind=_KIND.get(s["key"], "general"),
                 start_days=round(s["offset"] * _DAYS_PER_MONTH), end_days=round((s["offset"] + s["length"]) * _DAYS_PER_MONTH))
             for s in guide["stages"] if not perennial or s["key"] in _PERENNIAL_STAGES]
