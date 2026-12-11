@@ -137,7 +137,7 @@ def build_export(db, user) -> dict:
         "soil_tests": _rows(q(SoilTest), ["id", "field_id", "sample_date", "ph", "ec_ds_m", "organic_carbon_pct", "nitrogen_kg_ha",
                                           "phosphorus_kg_ha", "potassium_kg_ha"]),
         "irrigation_records": _rows(q(IrrigationRecord), ["id", "field_id", "irrigated_on", "amount_mm", "duration_minutes", "method"]),
-        "tasks": _rows(q(Task), ["id", "title", "status", "due_date", "completed_at"]),
+        "tasks": _rows(q(Task), ["id", "title", "status", "due_date", "completed_at", "cycle_id", "suggested", "dismissed"]),
         "finance_records": _rows(q(FinanceRecord), ["id", "kind", "category", "amount", "record_date", "description"]),
         "disease_cases": _rows(cases, ["id", "case_number", "crop_code", "symptoms", "status", "created_at"]),
         "case_photos": len(list(db.scalars(select(CaseAttachment.id).where(CaseAttachment.case_id.in_([c.id for c in cases]))))) if cases else 0,

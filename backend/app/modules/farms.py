@@ -19,7 +19,7 @@ from app.models import (
     Task, User, UserProfile,
 )
 from app.modules.billing import check_count_limit, require_feature
-from app.modules.calendar import sync_cycle
+from app.modules.calendar import cancel_cycle_jobs, sync_cycle
 from app.reference import world
 from app.modules.notifications import notify
 
@@ -395,6 +395,7 @@ def delete_field(farm_id: uuid.UUID, field_id: uuid.UUID, request: Request, ctx:
     if farm.id != farm_id:
         raise not_found("Field")
     f.deleted_at = utcnow()
+    cancel_cycle_jobs(db, list(db.scalars(select(CropCycle.id).where(CropCycle.field_id == f.id))))
     audit(db, "field.deleted", actor=ctx.user, target_type="field", target_id=f.id, request=request)
     db.commit()
     return {"ok": True}
@@ -513,13 +514,15 @@ def task_out(t: Task) -> dict:
     return {"id": t.id, "farm_id": t.farm_id, "field_id": t.field_id, "title": t.title, "description": t.description,
             "kind": t.kind, "due_date": t.due_date.isoformat() if t.due_date else None, "assignee_id": t.assignee_id,
             "status": t.status, "completed_at": t.completed_at.isoformat() if t.completed_at else None,
-            "completion_note": t.completion_note}
+            "completion_note": t.completion_note, "suggested": bool(t.suggested), "cycle_id": t.cycle_id}
 
 
 @router.get("/farms/{farm_id}/tasks")
 def list_tasks(farm_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     farm, perms = get_farm_for(db, ctx.user, farm_id, "task.read")
-    q = select(Task).where(Task.farm_id == farm.id)
+    # removed jobs are gone for the farmer; suggested jobs the calendar cancelled are only noise
+    q = select(Task).where(Task.farm_id == farm.id, Task.dismissed.is_not(True),
+                           or_(Task.suggested.is_not(True), Task.status != "cancelled"))
     if "task.manage" not in perms:
         q = q.where(Task.assignee_id == ctx.user.id)  # workers only see work assigned to them
     return {"items": [task_out(t) for t in db.scalars(q.order_by(Task.due_date.is_(None), Task.due_date))]}
@@ -556,7 +559,7 @@ def create_task(farm_id: uuid.UUID, body: TaskIn, ctx: AuthContext = Depends(get
 @router.patch("/tasks/{task_id}")
 def update_task(task_id: uuid.UUID, body: TaskPatch, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     t = db.get(Task, task_id)
-    if not t:
+    if not t or t.dismissed:
         raise not_found("Task")
     farm, perms = get_farm_for(db, ctx.user, t.farm_id, "task.read")
     manage = "task.manage" in perms
@@ -568,12 +571,32 @@ def update_task(task_id: uuid.UUID, body: TaskPatch, ctx: AuthContext = Depends(
         raise AppError(403, "forbidden", "You can only update the status of your own tasks")
     for k, v in changes.items():
         setattr(t, k, v)
+    if t.suggested and changes.get("status") == "cancelled":
+        t.dismissed = True  # the farmer's own "no": the calendar must not bring it back
     if t.status == "done" and not t.completed_at:
         t.completed_at = utcnow()
         events.publish(db, "task.completed", {"farm_id": farm.id, "field_id": t.field_id, "actor_id": ctx.user.id,
                                               "title": f"Task done: {t.title}", "ref_type": "task", "ref_id": t.id})
     db.commit()
     return task_out(t)
+
+
+@router.delete("/tasks/{task_id}")
+def delete_task(task_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
+    t = db.get(Task, task_id)
+    if not t or t.dismissed:
+        raise not_found("Task")
+    _, perms = get_farm_for(db, ctx.user, t.farm_id, "task.read")
+    if "task.manage" not in perms:
+        raise not_found("Task")
+    if t.suggested:  # the row stays, so the calendar does not add the job again
+        t.dismissed = True
+        if t.status != "done":
+            t.status = "cancelled"
+    else:
+        db.delete(t)
+    db.commit()
+    return {"ok": True}
 
 
 # ---------- finance ----------
