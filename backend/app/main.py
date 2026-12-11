@@ -23,6 +23,7 @@ from app.modules import (
     account, admin, assistant, auth, billing, crop_health, crop_recommendation, dashboard, dev, directory, environment, experts, groundwater, farms, notifications,
     organisations, market, reference, shop, support, timeline, translate,  # noqa: F401 (timeline registers event handlers)
 )
+from app.modules.calendar import backfill
 from app.seed import seed
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -80,6 +81,8 @@ async def lifespan(_: FastAPI):
     db = database.SessionLocal()
     try:
         seed(db)
+        backfill(db)  # jobs for crops recorded before the season calendar
+        db.commit()
         n = crop_health.recover_interrupted_scans(db)
         if n:
             logging.getLogger("agrimind").warning("Marked %d interrupted photo analyses as failed", n)

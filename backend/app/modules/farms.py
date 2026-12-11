@@ -19,6 +19,7 @@ from app.models import (
     Task, User, UserProfile,
 )
 from app.modules.billing import check_count_limit, require_feature
+from app.modules.calendar import sync_cycle
 from app.reference import world
 from app.modules.notifications import notify
 
@@ -450,6 +451,7 @@ def create_cycle(farm_id: uuid.UUID, body: CycleIn, ctx: AuthContext = Depends(g
     events.publish(db, "crop_cycle.created", {"farm_id": farm.id, "field_id": field.id, "actor_id": ctx.user.id,
                                               "title": f"{crop.name} {'planned' if c.status == 'planned' else 'planted'} in {field.name}",
                                               "ref_type": "crop_cycle", "ref_id": c.id, "module": "farms"})
+    sync_cycle(db, c)
     db.commit()
     return cycle_out(db, c)
 
@@ -460,7 +462,7 @@ def update_cycle(farm_id: uuid.UUID, cycle_id: uuid.UUID, body: CyclePatch, ctx:
     c = db.get(CropCycle, cycle_id)
     if not c or c.farm_id != farm.id:
         raise not_found("Crop cycle")
-    was = c.status
+    was, sown = c.status, c.sowing_date
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(c, k, v)
     if c.status == "harvested" and was != "harvested":
@@ -469,6 +471,8 @@ def update_cycle(farm_id: uuid.UUID, cycle_id: uuid.UUID, body: CyclePatch, ctx:
         qty = f" — {c.yield_quantity:g} {c.yield_unit}" if c.yield_quantity is not None and c.yield_unit else ""
         events.publish(db, "crop_cycle.harvested", {"farm_id": farm.id, "field_id": c.field_id, "actor_id": ctx.user.id,
                                                     "title": f"{crop.name} harvested{qty}", "ref_type": "crop_cycle", "ref_id": c.id})
+    # a new sowing date, or a crop taken back from abandoned or harvested, moves and reopens the calendar jobs
+    sync_cycle(db, c, move=c.sowing_date != sown or was in ("abandoned", "harvested"))
     db.commit()
     return cycle_out(db, c)
 
