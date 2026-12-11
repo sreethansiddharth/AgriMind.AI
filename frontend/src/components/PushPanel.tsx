@@ -42,10 +42,23 @@ async function browserState(userId: string): Promise<{ subscribed: boolean; stor
   return { subscribed, storedId };
 }
 
+const NO_ANSWER = "the notification service did not answer in time. Please try again later.";
+const NO_CONNECTION = "the server could not connect to the notification service. Please try again later.";
+// The server reports a failure without a status code by its technical name; farmers get these words instead.
+const NOT_SENT: Record<string, string> = {
+  Timeout: NO_ANSWER,
+  ConnectTimeout: NO_ANSWER,
+  ReadTimeout: NO_ANSWER,
+  ConnectionError: NO_CONNECTION,
+  ProxyError: NO_CONNECTION,
+  SSLError: "a secure connection to the notification service could not be made. Please try again later.",
+  TooManyRedirects: "the notification service tried to send it somewhere else, so it was not sent.",
+};
+
 function failureReason(status: number | null, error: string | null): string {
   if (status === 404 || status === 410) return "this device is no longer registered. Turn notifications on again on it.";
   if (status) return `the notification service refused it (code ${status}).`;
-  return `it could not be sent to the notification service (${error ?? "unknown error"}).`;
+  return NOT_SENT[error ?? ""] ?? "it could not be sent. Try again, or turn notifications off and on again on that device.";
 }
 
 function lastResult(d: Device): string {
@@ -140,7 +153,14 @@ export default function PushPanel({ userId }: { userId: string }) {
     setResults(null);
     const out = await api<{ results: TestResult[]; configured: boolean }>("/notifications/push/test", { method: "POST", toast: false });
     if (!out.configured) await config.refetch();
-    else setResults(out.results);
+    else {
+      setResults(out.results);
+      // The push service no longer knows this device: drop what the browser still holds, so it shows as off.
+      const own = (await browserState(userId)).storedId;
+      if (out.results.some((r) => String(r.id) === own && (r.status === 404 || r.status === 410))) {
+        await disablePush(userId);
+      }
+    }
     await refresh();
   });
 

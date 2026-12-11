@@ -8,8 +8,9 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import event, func, select, update
+from sqlalchemy import delete, event, func, or_, select, update
 from sqlalchemy.orm import Session as DbSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core import jobs
 from app.core.database import get_db, utcnow
@@ -67,6 +68,8 @@ def _schedule_push(db, user_id: uuid.UUID, payload: dict) -> None:
         db.info["push_listeners"] = True
 
         def after_commit(session):
+            if session.in_nested_transaction():  # only a savepoint was released; the outer one can still roll back
+                return
             items = session.info.get("push_pending") or []
             session.info["push_pending"] = []
             for uid, data, _tx in items:
@@ -131,18 +134,24 @@ def _record_outcome(db, sub: PushSubscription, result=None, exc: Exception | Non
 
 def deliver_push(db, user_id: uuid.UUID, payload: dict) -> None:
     """Send one push to each active device and record the outcome. One device failing never stops the others."""
-    active_ids = set()
+    outcomes = []
     for sub in active_subscriptions(db, user_id):
-        active_ids.add(sub.id)
         try:
-            _record_outcome(db, sub, result=push.send(sub, payload))
+            outcomes.append((sub, push.send(sub, payload), None))
         except Exception as exc:
-            _record_outcome(db, sub, exc=exc)
-    # subscriptions whose session was revoked or has expired can never be delivered to again
-    for sub in db.scalars(select(PushSubscription).where(PushSubscription.user_id == user_id,
-                                                         PushSubscription.session_id.is_not(None))):
-        if sub.id not in active_ids:
-            db.delete(sub)
+            outcomes.append((sub, None, exc))
+    # recorded after all the sends, so no write transaction stays open while waiting on the network
+    for sub, result, exc in outcomes:
+        sid = sub.id
+        try:
+            with db.begin_nested():
+                _record_outcome(db, sub, result=result, exc=exc)
+        except StaleDataError:  # removed while we were sending; keep the other devices' outcomes
+            log.info("Push subscription %s was removed during delivery", sid)
+    # Subscriptions whose session was revoked or has expired can never be delivered to again. Selected by that
+    # condition, so one added or moved while we were sending is not caught.
+    dead = select(Session.id).where(or_(Session.revoked_at.is_not(None), Session.expires_at <= utcnow()))
+    db.execute(delete(PushSubscription).where(PushSubscription.user_id == user_id, PushSubscription.session_id.in_(dead)))
 
 
 PUSH_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com")

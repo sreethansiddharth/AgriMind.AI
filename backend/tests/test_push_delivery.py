@@ -385,3 +385,69 @@ def test_new_device_alert_has_safe_push_text(sender):
     assert payload == {"title": "New sign-in to your account", "body": "Open AgriMind to review it.",
                        "url": "/account?tab=security", "tag": "security"}
     assert "Firefox" not in str(payload)
+
+
+def test_subscription_added_during_a_send_survives(sender):
+    uid, sid = setup_user()
+
+    def result(sub):
+        add_sub(uid, sid, 2)  # "Turn on" pressed on another device while this send is in flight
+        return push.PushResult(ok=True, status=201, gone=False, error=None)
+
+    sender.result = result
+    fire(uid, "weather")
+    assert [s.endpoint[-1] for s in subs(uid)] == ["1", "2"]
+
+
+def test_savepoint_release_does_not_send_before_the_outer_commit(sender):
+    uid, _ = setup_user()
+    db = database.SessionLocal()
+    try:
+        with db.begin_nested():
+            notify(db, uid, "security", "T", "B")
+        assert sender.calls == []
+        db.rollback()
+        db.commit()
+    finally:
+        db.close()
+    assert sender.calls == []
+
+
+def test_released_savepoint_sends_once_after_the_outer_commit(sender):
+    uid, _ = setup_user()
+    db = database.SessionLocal()
+    try:
+        with db.begin_nested():
+            with db.begin_nested():
+                notify(db, uid, "security", "T", "B")
+        assert sender.calls == []
+        db.commit()
+        db.commit()
+    finally:
+        db.close()
+    assert len(sender.calls) == 1
+
+
+@pytest.mark.filterwarnings("ignore:DELETE statement")  # the row is already gone
+@pytest.mark.parametrize("gone", [False, True])
+def test_device_removed_during_a_send_keeps_the_other_outcomes(sender, gone):
+    uid, _ = setup_user(subs=3)
+
+    def result(sub):
+        if sub.endpoint.endswith("test-2"):
+            db = database.SessionLocal()
+            try:
+                db.query(PushSubscription).filter(PushSubscription.endpoint == sub.endpoint).delete()
+                db.commit()
+            finally:
+                db.close()
+            if gone:
+                return push.PushResult(ok=False, status=410, gone=True, error="WebPushException")
+        return push.PushResult(ok=True, status=201, gone=False, error=None)
+
+    sender.result = result
+    fire(uid, "weather")
+    rows = subs(uid)
+    assert len(sender.calls) == 3
+    assert [s.endpoint[-1] for s in rows] == ["1", "3"]
+    assert all(s.last_status == 201 and s.last_success_at is not None for s in rows)

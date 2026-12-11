@@ -79,12 +79,6 @@ async function readyRegistration(): Promise<ServiceWorkerRegistration> {
   }
 }
 
-function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
-  if (!a || a.byteLength !== b.length) return false;
-  const x = new Uint8Array(a);
-  return x.every((v, i) => v === b[i]);
-}
-
 export async function enablePush(userId: string): Promise<{ id: string }> {
   if (!pushSupported()) throw new Error("This browser cannot receive phone notifications.");
   let permission = Notification.permission;
@@ -102,17 +96,11 @@ export async function enablePush(userId: string): Promise<{ id: string }> {
   const key = await plain(() => base64UrlToBytes(publicKey));
 
   const reg = await readyRegistration();
-  let sub = await plain(() => reg.pushManager.getSubscription());
-  if (sub && !sameKey(sub.options?.applicationServerKey, key)) {
-    const stale = sub;
-    await plain(() => stale.unsubscribe());
-    sub = null;
-  }
-  if (!sub) {
-    sub = await plain(() => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
-  }
-  const active = sub;
-  const json = await plain(() => active.toJSON());
+  // Never reuse a subscription: the push service may have dropped it, and the server would get the dead address again.
+  const old = await plain(() => reg.pushManager.getSubscription());
+  if (old) await plain(() => old.unsubscribe());
+  const sub = await plain(() => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+  const json = await plain(() => sub.toJSON());
   if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
     throw new Error(SETUP_FAILED);
   }

@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 
 import pywebpush
+import requests
 from pywebpush import WebPushException
 
 from app.core.config import get_settings
@@ -30,14 +31,18 @@ def configured() -> bool:
 def send(sub: PushSubscription, payload: dict) -> PushResult:
     s = get_settings()
     try:
-        response = pywebpush.webpush(
-            subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},
-            data=json.dumps(payload),
-            vapid_private_key=s.vapid_private_key,
-            vapid_claims={"sub": s.vapid_subject},
-            ttl=TTL_SECONDS,
-            timeout=TIMEOUT_SECONDS,
-        )
+        # a redirect would leave the endpoint host allowlist; one session per call because sends run in threads
+        with requests.Session() as session:
+            session.max_redirects = 0
+            response = pywebpush.webpush(
+                subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},
+                data=json.dumps(payload),
+                vapid_private_key=s.vapid_private_key,
+                vapid_claims={"sub": s.vapid_subject},
+                ttl=TTL_SECONDS,
+                timeout=TIMEOUT_SECONDS,
+                requests_session=session,
+            )
         return PushResult(ok=True, status=getattr(response, "status_code", None), gone=False, error=None)
     except WebPushException as exc:
         status = getattr(exc.response, "status_code", None) if exc.response is not None else None

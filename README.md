@@ -31,7 +31,7 @@ npm run dev
 - **Payments** use a dev simulator that sends a *signed webhook* through the real verification path.
 - **Tests:** `cd backend && .venv/Scripts/python -m pytest` (more than 200 tests: auth, RBAC/tenant isolation, MFA/admin,
   audit-chain tampering, billing webhooks/idempotency (skipped while billing is switched off), uploads, Plant Doctor, escalation, irrigation, soil, crop advisor, assistant,
-  shop, market, phone notifications, production safety check). The last full run was 341 passed and 9 skipped.
+  shop, market, phone notifications, production safety check). The last full run was 348 passed and 9 skipped.
 
 ## What is built
 
@@ -280,7 +280,9 @@ accepted, and at most 10 devices per user.
 
 **When they stop:** signing out, or revoking a session ("Where you're signed in"), stops notifications to that device. So does a sign-in that
 expires after 30 days without use (`AGRIMIND_SESSION_IDLE_DAYS`). After signing in again, turn them on again. Each message gets one send
-attempt, and the push service drops it if it cannot deliver it within an hour.
+attempt, and the push service drops it if it cannot deliver it within an hour. A browser can also replace its subscription without telling the
+app (Firefox sometimes does). Notifications to that device then stop, and the person must turn them on again (turn them off first if the card
+still says they are on).
 
 **Hosting:** the service worker `/sw.js` must be served from the root of the web app's site. The host, and any CDN in front of it, must not
 cache it for long: while an old copy is served, updates do not reach devices.
@@ -337,11 +339,14 @@ A checklist for the person deploying. Nothing here is done by the repository; th
      slow matching in `matchPath`/`matchRoutes`, and server-side-rendering hydration, which does not apply to this single-page app). The fix exists only
      in React Router 7, a separate migration. Until then never pass a user-supplied address to `navigate`, `Link` or `redirect`.
    - `dnspython` 2.9.1, pulled in by `email-validator` and not pinned here; the fix is 2.9.2, so consider adding `dnspython>=2.9.2` to `backend/requirements.txt`.
-   - `setuptools` in the virtual environment: build tooling, not used by the running server.
+   - `filelock` 4.2.4 (fix: 4.3.0) and `setuptools` 78.1.0 (fixes: 83.0.0 and 84.1.0 cover the later findings) in the virtual environment.
+     `torch` pulls both in; they are only used for retraining, not by the running server. Not upgraded yet. `pip-audit -r backend/requirements.txt`
+     cannot see them: they show up when the virtual environment itself is audited, with `pip-audit --path backend/.venv/Lib/site-packages`
+     (macOS/Linux: `backend/.venv/lib/python3.*/site-packages`).
    - `torch` / `torchvision` could not be audited (local CPU builds). They are only for retraining the plant model and are not needed to run the server.
    - `maplibre-gl` is declared as `^5.24.1` (the lockfile pins 5.24.1), so a fresh install without the lockfile could take a newer 5.x.
 
-   Re-run the scanners with `pip-audit -r backend/requirements.txt`, and `npm audit --omit=dev` and `npm audit` in `frontend/`. The first npm command
+   Re-run the scanners with `pip-audit -r backend/requirements.txt`, the virtual-environment command above, and `npm audit --omit=dev` and `npm audit` in `frontend/`. The first npm command
    covers only what ships to users; the full one also lists development tools, and those findings matter if the development server can ever be reached
    by others. Do not add `--no-deps` to `pip-audit`: it hides transitive packages such as dnspython.
 9. **2-step verification policy.** Required for platform admins and support agents (admin routes need a 2-step-verified session), users with the

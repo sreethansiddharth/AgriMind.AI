@@ -1,10 +1,13 @@
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
 import pywebpush
+import requests
 from pywebpush import WebPushException
 from py_vapid import Vapid
+from py_vapid.utils import b64urlencode
 
 from app.core.config import Settings
 from app.models import PushSubscription
@@ -109,3 +112,47 @@ def test_production_guard_rejects_placeholder_subject_when_push_on():
     Settings(_env_file=None, **base)
     Settings(_env_file=None, vapid_public_key="fakepub", vapid_private_key="fakepriv",
              vapid_subject="mailto:owner@example.com", **base)
+
+
+def _fake_network(monkeypatch, status, headers=None):
+    """Replaces the HTTP adapter under the REAL pywebpush.webpush, so nothing leaves the machine."""
+    requests_seen = []
+
+    def adapter_send(self, request, **kwargs):
+        requests_seen.append(request)
+        response = requests.Response()
+        response.status_code = status
+        response.headers.update(headers or {})
+        response._content, response._content_consumed = b"", True
+        response.url, response.request = request.url, request
+        return response
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", adapter_send)
+    return requests_seen
+
+
+def _real_sub() -> PushSubscription:
+    p256dh, _ = push.generate_keys()  # any valid P-256 point will do for the browser's key
+    return PushSubscription(endpoint="https://fcm.googleapis.com/fcm/send/fake", p256dh=p256dh,
+                            auth=b64urlencode(os.urandom(16)), device="Test phone")
+
+
+def test_send_does_not_follow_redirects(monkeypatch):
+    public, private = push.generate_keys()
+    configure(monkeypatch, public=public, private=private)
+    seen = _fake_network(monkeypatch, 307, {"Location": "http://127.0.0.1/"})
+    result = push.send(_real_sub(), {"title": "Hi"})
+    assert len(seen) == 1
+    assert result == push.PushResult(ok=False, status=None, gone=False, error="TooManyRedirects")
+
+
+def test_real_signing_and_encryption(monkeypatch):
+    public, private = push.generate_keys()
+    configure(monkeypatch, public=public, private=private)
+    seen = _fake_network(monkeypatch, 201)
+    result = push.send(_real_sub(), {"title": "Plain words"})
+    assert result == push.PushResult(ok=True, status=201, gone=False, error=None)
+    assert len(seen) == 1
+    assert seen[0].headers["authorization"].startswith("vapid ")
+    assert seen[0].headers["content-encoding"] == "aes128gcm"
+    assert seen[0].body and b"Plain words" not in seen[0].body
