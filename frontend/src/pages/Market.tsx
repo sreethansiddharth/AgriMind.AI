@@ -28,6 +28,23 @@ function Trend({ points }: { points: { date: string; modal_price: number }[] }) 
   );
 }
 
+/** With one market there is nothing to compare, so say that instead of showing the same figure as lowest, middle and highest. */
+function WeekSummary({ summary, items }: { summary: any; items: any[] }) {
+  const recent = items.filter((p) => p.days_old <= 7);
+  if (new Set(recent.map((p) => `${p.state}|${p.district}|${p.market}`)).size === 1) {
+    const newest = recent.reduce((a, b) => (b.date > a.date ? b : a));
+    return (
+      <p className="text-sm">
+        Only one market reported ({newest.market}):{" "}
+        <strong>{rupees(summary.lowest)}</strong>
+        {summary.highest !== summary.lowest && <> to <strong>{rupees(summary.highest)}</strong></>}
+        {" "}per quintal, newest on {fmtDate(newest.date)}.
+      </p>
+    );
+  }
+  return <p className="text-sm">Across {summary.markets} market records: lowest <strong>{rupees(summary.lowest)}</strong>, middle <strong>{rupees(summary.median)}</strong>, highest <strong>{rupees(summary.highest)}</strong> per quintal.</p>;
+}
+
 export default function Market() {
   const { data: me } = useMe();
   const qc = useQueryClient();
@@ -110,7 +127,7 @@ export default function Market() {
             <div className="space-y-4">
               {prices.data.summary && (
                 <Card title="Last 7 days">
-                  <p className="text-sm">Across {prices.data.summary.markets} market records: lowest <strong>{rupees(prices.data.summary.lowest)}</strong>, middle <strong>{rupees(prices.data.summary.median)}</strong>, highest <strong>{rupees(prices.data.summary.highest)}</strong> per quintal.</p>
+                  <WeekSummary summary={prices.data.summary} items={prices.data.items} />
                 </Card>
               )}
               <Card title="Compare markets">
