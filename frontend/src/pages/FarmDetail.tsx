@@ -2,11 +2,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudRain, Droplets, Plus, RefreshCw, Thermometer, Wind } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import Calendar from "../components/Calendar";
 import FarmLandCard from "../components/FarmLandCard";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Tabs, Textarea, statusTone, useAction } from "../components/ui";
 import { api } from "../lib/api";
 import { confirmToast } from "../lib/toast";
 import { useMe } from "../lib/auth";
+import { localToday } from "../lib/calendar";
 import { useI18n } from "../lib/i18n";
 import { fmtDate, fmtINR, label, today } from "../lib/util";
 import { useCountryOptions } from "../lib/world";
@@ -27,7 +29,7 @@ export default function FarmDetail() {
     { id: "overview", label: `${t("fields")} & ${t("crops")}` },
     { id: "weather", label: t("weather") },
     { id: "water", label: `${t("irrigation")} & ${t("soil")}` },
-    { id: "tasks", label: t("tasks") },
+    { id: "tasks", label: t("calendar") },
     ...(can("finance.read") ? [{ id: "money" as Tab, label: t("finance") }] : []),
     { id: "timeline", label: t("timeline") },
     { id: "people", label: t("members") },
@@ -43,7 +45,7 @@ export default function FarmDetail() {
       {tab === "overview" && <Overview farm={farm} />}
       {tab === "weather" && <WeatherTab farm={farm} />}
       {tab === "water" && <WaterTab farm={farm} />}
-      {tab === "tasks" && <TasksTab farm={farm} />}
+      {tab === "tasks" && <Calendar farm={farm} />}
       {tab === "money" && <MoneyTab farm={farm} />}
       {tab === "timeline" && <TimelineTab farm={farm} />}
       {tab === "people" && <PeopleTab farm={farm} />}
@@ -61,7 +63,10 @@ function Overview({ farm }: { farm: any }) {
   const can = (p: string) => farm.permissions.includes(p);
   const [addingField, setAddingField] = useState(false);
   const [cycleFor, setCycleFor] = useState<string | null>(null);
-  const refresh = () => qc.invalidateQueries({ queryKey: ["farm", farm.id] });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["farm", farm.id] });
+    qc.invalidateQueries({ queryKey: ["tasks", farm.id] });  // adding or changing a crop adds, moves or cancels calendar jobs
+  };
   return (
     <div className="space-y-4">
       {can("field.manage") && !addingField && <Button variant="secondary" onClick={() => setAddingField(true)}><Plus className="h-4 w-4" />Add field</Button>}
@@ -135,9 +140,19 @@ function CycleForm({ farm, fieldId, onDone }: { farm: any; fieldId: string; onDo
 }
 
 function CycleRow({ farm, cycle, onChange }: { farm: any; cycle: any; onChange: () => void }) {
-  const [harvesting, setHarvesting] = useState(false);
+  const [editing, setEditing] = useState<"harvest" | "sowing" | null>(null);
+  const [sown, setSown] = useState("");
   const [h, setH] = useState({ harvest_date: today(), yield_quantity: "", yield_unit: "quintal" });
   const { busy, error, run } = useAction();
+  const canChange = farm.permissions.includes("crop.manage") && (cycle.status === "planned" || cycle.status === "active");
+  const patch = (body: object) => run(async () => {
+    await api(`/farms/${farm.id}/crop-cycles/${cycle.id}`, { method: "PATCH", body });
+    setEditing(null); onChange();
+  });
+  const abandon = async () => {
+    const ok = await confirmToast({ title: `Abandon ${cycle.crop_name}?`, description: "Its unfinished suggested jobs will be removed from the calendar.", confirmLabel: "Abandon crop", danger: true });
+    if (ok) patch({ status: "abandoned" });
+  };
   return (
     <li className="py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -150,17 +165,31 @@ function CycleRow({ farm, cycle, onChange }: { farm: any; cycle: any; onChange: 
             {cycle.yield_quantity != null ? ` · ${cycle.yield_quantity} ${cycle.yield_unit}` : ""}
           </p>
         </div>
-        {cycle.status === "active" && farm.permissions.includes("crop.manage") && !harvesting && <Button variant="ghost" onClick={() => setHarvesting(true)}>Record harvest</Button>}
+        {canChange && !editing && (
+          <div className="flex flex-wrap gap-1">
+            {cycle.status === "active" && <Button variant="ghost" onClick={() => setEditing("harvest")}>Record harvest</Button>}
+            <Button variant="ghost" aria-label={`Change sowing date of ${cycle.crop_name}`} onClick={() => { setSown(cycle.sowing_date ?? ""); setEditing("sowing"); }}>Change sowing date</Button>
+            <Button variant="ghost" busy={busy} aria-label={`Abandon crop ${cycle.crop_name}`} onClick={abandon}>Abandon crop</Button>
+          </div>
+        )}
       </div>
-      {harvesting && (
-        <form className="mt-2 grid gap-2 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); run(async () => {
-          await api(`/farms/${farm.id}/crop-cycles/${cycle.id}`, { method: "PATCH", body: { status: "harvested", harvest_date: h.harvest_date, yield_quantity: h.yield_quantity ? Number(h.yield_quantity) : null, yield_unit: h.yield_quantity ? h.yield_unit : null } });
-          setHarvesting(false); onChange();
-        }); }}>
+      {!editing && <ErrorNotice error={error} />}
+      {editing === "sowing" && (
+        <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); patch({ sowing_date: sown }); }}>
+          <div className="w-52"><Input label="Sowing / transplanting date" type="date" required max={cycle.status === "active" ? localToday() : undefined} value={sown} onChange={(e) => setSown(e.target.value)} /></div>
+          <Button type="submit" busy={busy}>Save date</Button>
+          <Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+          <div className="w-full"><ErrorNotice error={error} /></div>
+        </form>
+      )}
+      {editing === "harvest" && (
+        <form className="mt-2 grid gap-2 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault();
+          patch({ status: "harvested", harvest_date: h.harvest_date, yield_quantity: h.yield_quantity ? Number(h.yield_quantity) : null, yield_unit: h.yield_quantity ? h.yield_unit : null });
+        }}>
           <Input label="Harvest date" type="date" max={today()} value={h.harvest_date} onChange={(e) => setH({ ...h, harvest_date: e.target.value })} />
           <Input label="Yield" type="number" min="0" step="0.01" value={h.yield_quantity} onChange={(e) => setH({ ...h, yield_quantity: e.target.value })} />
           <Select label="Unit" value={h.yield_unit} onChange={(e) => setH({ ...h, yield_unit: e.target.value })} options={["kg", "quintal", "tonne"]} />
-          <div className="flex items-end"><Button type="submit" busy={busy}>Save</Button></div>
+          <div className="flex items-end gap-2"><Button type="submit" busy={busy}>Save</Button><Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button></div>
           <div className="sm:col-span-4"><ErrorNotice error={error} /></div>
         </form>
       )}
@@ -357,53 +386,6 @@ function SoilPanel({ farm, fieldId }: { farm: any; fieldId: string }) {
         </div>
       )}
     </Card>
-  );
-}
-
-function TasksTab({ farm }: { farm: any }) {
-  const qc = useQueryClient();
-  const { data: me } = useMe();
-  const tasks = useQuery({ queryKey: ["tasks", farm.id], queryFn: () => api(`/farms/${farm.id}/tasks`) });
-  const members = useQuery({ queryKey: ["members", farm.id], queryFn: () => api(`/farms/${farm.id}/members`) });
-  const [f, setF] = useState({ title: "", kind: "general", due_date: "", assignee_id: "", field_id: "" });
-  const { busy, error, run } = useAction();
-  const canManage = farm.permissions.includes("task.manage");
-  const refresh = () => qc.invalidateQueries({ queryKey: ["tasks", farm.id] });
-  const setStatus = async (id: string, status: string) => { await api(`/tasks/${id}`, { method: "PATCH", body: { status } }); refresh(); };
-  return (
-    <div className="space-y-4">
-      {canManage && (
-        <Card title="New task">
-          <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); run(async () => {
-            await api(`/farms/${farm.id}/tasks`, { body: { ...f, due_date: f.due_date || null, assignee_id: f.assignee_id || null, field_id: f.field_id || null } });
-            setF({ title: "", kind: "general", due_date: "", assignee_id: "", field_id: "" }); refresh();
-          }); }}>
-            <Input label="Task" required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
-            <Select label="Type" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })} options={["general", "planting", "irrigation", "spraying", "fertilising", "harvesting", "scouting"].map((k) => ({ value: k, label: label(k) }))} />
-            <Input label="Due date" type="date" value={f.due_date} onChange={(e) => setF({ ...f, due_date: e.target.value })} />
-            <Select label="Assign to" value={f.assignee_id} onChange={(e) => setF({ ...f, assignee_id: e.target.value })} placeholder="Nobody"
-              options={(members.data?.items ?? []).map((m: any) => ({ value: m.user_id, label: `${m.display_name} (${m.role})` }))} />
-            <Select label="Field" value={f.field_id} onChange={(e) => setF({ ...f, field_id: e.target.value })} placeholder="Whole farm" options={farm.fields.map((x: any) => ({ value: x.id, label: x.name }))} />
-            <div className="flex items-end"><Button type="submit" busy={busy}>Add task</Button></div>
-            <div className="sm:col-span-2"><ErrorNotice error={error} /></div>
-          </form>
-        </Card>
-      )}
-      <Card title={canManage ? "All tasks" : "Tasks assigned to you"}>
-        {tasks.isLoading ? <Spinner /> : tasks.data.items.length === 0 ? <p className="text-sm text-gray-600">No tasks.</p> : (
-          <ul className="divide-y">{tasks.data.items.map((t: any) => (
-            <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <div><p className={`font-medium ${t.status === "done" ? "text-gray-400 line-through" : ""}`}>{t.title}</p>
-                <p className="text-xs text-gray-500">{label(t.kind)}{t.due_date ? ` · due ${fmtDate(t.due_date)}` : ""}{t.assignee_id === me?.id ? " · assigned to you" : ""}</p></div>
-              <div className="flex items-center gap-2">
-                <Badge tone={statusTone(t.status)}>{label(t.status)}</Badge>
-                {t.status !== "done" && (canManage || t.assignee_id === me?.id) && <Button variant="secondary" onClick={() => setStatus(t.id, "done")}>Mark done</Button>}
-              </div>
-            </li>
-          ))}</ul>
-        )}
-      </Card>
-    </div>
   );
 }
 

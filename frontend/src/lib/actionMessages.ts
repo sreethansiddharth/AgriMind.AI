@@ -58,6 +58,7 @@ const RULES: Rule[] = [
   ["PATCH", r("/farms/:id/crop-cycles/:id"), m("Crop updated")],
   ["POST", r("/farms/:id/tasks"), m("Task added")],
   ["PATCH", r("/tasks/:id"), m("Task updated")],
+  ["DELETE", r("/tasks/:id"), m("Task removed")],
   ["POST", r("/farms/:id/finance"), m("Entry saved", "Your farm accounts are up to date.")],
   ["POST", r("/farms/:id/members"), m("Member invited")],
   ["DELETE", r("/farms/:id/members/:id"), m("Member removed")],

@@ -12,6 +12,7 @@ import { useToast } from "../components/Toast";
 import { Badge, Button, Card, ErrorNotice, Spinner, Stat, statusTone } from "../components/ui";
 import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
+import { localToday } from "../lib/calendar";
 import { fmtDate, fmtINR, label } from "../lib/util";
 
 function weatherIcon(code: number | null | undefined, cls: string) {
@@ -239,6 +240,7 @@ function WelcomeToast({ d, name, userId }: { d: any; name: string; userId?: stri
     const hello = `${greeting(new Date().getHours())}${name ? `, ${name}` : ""}!`;
     const id = window.setTimeout(() => {
       sessionStorage.setItem(key, "1");
+      const due = d.tasks.filter((tk: any) => tk.due_date && tk.due_date <= localToday()).length;
       if (d.farms.length === 0) {
         toast({ tone: "welcome", title: `${hello} Welcome to AgriMind`, description: "Add your first farm to unlock weather, irrigation advice and crop health checks.", action: { label: "Add a farm", to: "/farms?new=1" }, duration: 9000 });
       } else if (d.alerts.length > 0) {
@@ -246,8 +248,8 @@ function WelcomeToast({ d, name, userId }: { d: any; name: string; userId?: stri
         toast({ tone: "warning", title: `${hello} ${d.alerts.length} weather alert${d.alerts.length > 1 ? "s" : ""} today`, description: a.title, duration: 9000 });
       } else if (d.open_cases > 0) {
         toast({ tone: "welcome", title: hello, description: `You have ${d.open_cases} open plant case${d.open_cases > 1 ? "s" : ""}. Let's check how they are doing.`, action: { label: "View cases", to: "/cases" }, duration: 8000 });
-      } else if (d.tasks.length > 0) {
-        toast({ tone: "welcome", title: hello, description: `${d.tasks.length} task${d.tasks.length > 1 ? "s are" : " is"} waiting on your farms today.`, duration: 7000 });
+      } else if (due > 0) {
+        toast({ tone: "welcome", title: hello, description: `${due} task${due > 1 ? "s are" : " is"} waiting on your farms today.`, duration: 7000 });
       } else {
         toast({ tone: "welcome", title: hello, description: `All looks calm across your ${d.farms.length} farm${d.farms.length > 1 ? "s" : ""}. Have a good day in the fields.`, duration: 6000 });
       }
