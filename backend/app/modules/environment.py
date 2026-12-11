@@ -3,17 +3,20 @@
 Public functions `recent_weather_summary`, `latest_soil_summary` and `recent_irrigation` are the
 data contracts other modules (crop health, assistant) use instead of reading these tables directly.
 """
+import io
 import uuid
 from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from pydantic import BaseModel, Field as PField
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
+from app.ai.soil_card import SoilCardUnavailable, check_card, read_card
 from app.core import events
+from app.core.config import get_settings
 from app.core.database import get_db, utcnow
 from app.core.deps import AuthContext, get_auth, get_farm_for
 from app.core.errors import AppError, bad_request, not_found
@@ -24,6 +27,7 @@ from app.models import (
 from app.modules.billing import entitlements
 from app.modules.farms import crop_age_days, crop_stage, get_field_for
 from app.modules.notifications import notify
+from app.providers import storage
 from app.reference import world
 from app.providers.weather import WeatherUnavailable, get_weather
 
@@ -548,6 +552,24 @@ def add_soil_test(body: SoilIn, ctx: AuthContext = Depends(get_auth), db: DbSess
                                            "ref_type": "soil_test", "ref_id": t.id})
     db.commit()
     return soil_out(t)
+
+
+# A plain function, not async: the Gemini call blocks and must not hold up other requests.
+@router.post("/soil-tests/read-card")
+def read_soil_card(farm_id: uuid.UUID = Form(...), photo: UploadFile = File(...),
+                   ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
+    """Read the values off a photographed soil health card. Nothing is stored; the farmer checks and saves them."""
+    get_farm_for(db, ctx.user, farm_id, "soil.manage")
+    limiter.hit(f"soil_card:{ctx.user.id}", 10, 3600)
+    raw = photo.file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    out = io.BytesIO()
+    storage.clean_image(raw, 2048).save(out, format="JPEG", quality=90)
+    try:
+        reply = read_card(out.getvalue())
+    except SoilCardUnavailable:
+        raise AppError(503, "card_reader_unavailable",
+                       "Reading from a photo is not available right now. Please type the values.")
+    return check_card(reply, date.today())
 
 
 @router.delete("/soil-tests/{test_id}", status_code=204)

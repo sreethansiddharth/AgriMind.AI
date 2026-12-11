@@ -48,9 +48,9 @@ def delete(key: str) -> None:
         path.unlink()
 
 
-def process_image_upload(raw: bytes, prefix: str) -> dict:
+def clean_image(raw: bytes, max_side: int) -> Image.Image:
     """Validate an uploaded image by decoding it (not by trusting the filename or content type),
-    strip metadata such as EXIF GPS, downscale, and re-encode as JPEG."""
+    turn it upright, downscale it and drop its metadata."""
     s = get_settings()
     if len(raw) > s.max_upload_mb * 1024 * 1024:
         raise AppError(413, "file_too_large", f"Images must be smaller than {s.max_upload_mb} MB")
@@ -68,7 +68,14 @@ def process_image_upload(raw: bytes, prefix: str) -> dict:
     if fmt not in ALLOWED_IMAGE_FORMATS:
         raise AppError(400, "unsupported_format", "Please upload a JPEG, PNG or WebP image")
     img = ImageOps.exif_transpose(img).convert("RGB")
-    img.thumbnail((s.stored_image_max_side, s.stored_image_max_side))
+    img.thumbnail((max_side, max_side))
+    img.info.clear()  # otherwise a JPEG comment is copied into the re-encoded file
+    return img
+
+
+def process_image_upload(raw: bytes, prefix: str) -> dict:
+    """Check and clean an uploaded image (EXIF GPS and other metadata removed), re-encode it as JPEG and store it."""
+    img = clean_image(raw, get_settings().stored_image_max_side)
     out = io.BytesIO()
     img.save(out, format="JPEG", quality=85, optimize=True)  # re-encode drops all metadata
     data = out.getvalue()
