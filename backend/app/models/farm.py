@@ -149,6 +149,20 @@ class Task(IdMixin, TimestampMixin, Base):
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     completion_note: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    # season calendar. Nullable because add_missing_columns() adds columns with no default: NULL means "no"
+    cycle_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("crop_cycles.id", ondelete="CASCADE"), index=True)
+    suggest_key: Mapped[str | None] = mapped_column(String(20))  # which stage job this task is (app.reference.crop_calendar)
+    suggested: Mapped[bool | None] = mapped_column(Boolean)
+    dismissed: Mapped[bool | None] = mapped_column(Boolean)
+
+
+class CalendarReminder(IdMixin, Base):
+    """One row per user per day a calendar reminder went out, so it goes out only once."""
+    __tablename__ = "calendar_reminders"
+    __table_args__ = (UniqueConstraint("user_id", "day"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    day: Mapped[date] = mapped_column(Date)
 
 
 class FinanceRecord(IdMixin, TimestampMixin, Base):
