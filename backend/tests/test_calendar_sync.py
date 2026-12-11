@@ -381,3 +381,16 @@ def test_jobs_are_dated_with_the_farms_date_not_the_servers(monkeypatch):
     run_backfill()
     assert jobs(synced)["grow"].due_date == jobs(filled)["grow"].due_date == farm_day
     add_cycle(api, farm, field, farm_day, "active")  # today on the farm is not "in the future"
+
+
+def test_sowing_date_before_1950_is_refused():
+    api, farm, field = setup_field("cal-ancient@example.com")
+    url = f"/api/v1/farms/{farm['id']}/crop-cycles"
+    for sown in ("0001-01-01", "1949-12-31"):
+        r = api.post(url, json={"field_id": field["id"], "crop_code": "rice", "status": "active", "sowing_date": sown})
+        assert r.status_code == 400 and r.json()["error"]["code"] == "bad_request", r.text
+    cycle = add_cycle(api, farm, field, days(30))
+    r = api.patch(f"{url}/{cycle['id']}", json={"sowing_date": "0001-01-01"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "bad_request", r.text
+    assert jobs(cycle)["sow"].due_date == days(30)
+    patch_cycle(api, farm, cycle, sowing_date="1950-01-01")

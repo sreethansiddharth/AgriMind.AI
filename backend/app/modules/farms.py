@@ -429,7 +429,10 @@ class CyclePatch(BaseModel):
     notes: str | None = None
 
 
-def _check_not_too_far_ahead(sowing_date: date | None, today: date) -> None:
+def _check_sowing_date(sowing_date: date | None, today: date) -> None:
+    """Refuse years that are surely typing mistakes; the far ends would also overflow the calendar's date arithmetic."""
+    if sowing_date and sowing_date < date(1950, 1, 1):
+        raise bad_request("The sowing date cannot be before 1950")
     if sowing_date and sowing_date > today + timedelta(days=730):
         raise bad_request("The sowing date cannot be more than 2 years ahead")
 
@@ -450,7 +453,7 @@ def create_cycle(farm_id: uuid.UUID, body: CycleIn, ctx: AuthContext = Depends(g
     if not db.get(CropCatalog, body.crop_code):
         raise bad_request("Unknown crop", "unknown_crop")
     today = farm_today(farm)
-    _check_not_too_far_ahead(body.sowing_date, today)
+    _check_sowing_date(body.sowing_date, today)
     if body.sowing_date and body.sowing_date > today and body.status == "active":
         raise bad_request("An active crop cannot have a future sowing date; mark it as planned")
     c = CropCycle(farm_id=farm.id, created_by=ctx.user.id, **body.model_dump())
@@ -471,7 +474,7 @@ def update_cycle(farm_id: uuid.UUID, cycle_id: uuid.UUID, body: CyclePatch, ctx:
     c = db.get(CropCycle, cycle_id)
     if not c or c.farm_id != farm.id:
         raise not_found("Crop cycle")
-    _check_not_too_far_ahead(body.sowing_date, farm_today(farm))
+    _check_sowing_date(body.sowing_date, farm_today(farm))
     was, sown = c.status, c.sowing_date
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(c, k, v)

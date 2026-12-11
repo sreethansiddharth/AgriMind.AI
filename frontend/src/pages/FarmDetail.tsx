@@ -153,6 +153,11 @@ function CycleRow({ farm, cycle, onChange }: { farm: any; cycle: any; onChange: 
       onChange();  // after a failure too: the crop may have changed, or the server saved it and the reply was lost
     }
   });
+  const markSown = () => {
+    const now = localToday();
+    // keep a sowing date that has arrived; a missing or future one means it was sown today
+    patch(cycle.sowing_date && cycle.sowing_date <= now ? { status: "active" } : { status: "active", sowing_date: now });
+  };
   const abandon = async () => {
     const ok = await confirmToast({ title: `Abandon ${cycle.crop_name}?`, description: "Its unfinished suggested jobs will be removed from the calendar.", confirmLabel: "Abandon crop", danger: true });
     if (ok) patch({ status: "abandoned" });
@@ -171,6 +176,7 @@ function CycleRow({ farm, cycle, onChange }: { farm: any; cycle: any; onChange: 
         </div>
         {canChange && !editing && (
           <div className="flex flex-wrap gap-1">
+            {cycle.status === "planned" && <Button variant="ghost" busy={busy} aria-label={`Mark ${cycle.crop_name} as sown`} onClick={markSown}>Mark as sown</Button>}
             {cycle.status === "active" && <Button variant="ghost" onClick={() => setEditing("harvest")}>Record harvest</Button>}
             <Button variant="ghost" aria-label={`Change sowing date of ${cycle.crop_name}`} onClick={() => { setSown(cycle.sowing_date ?? ""); setEditing("sowing"); }}>Change sowing date</Button>
             <Button variant="ghost" busy={busy} aria-label={`Abandon crop ${cycle.crop_name}`} onClick={abandon}>Abandon crop</Button>

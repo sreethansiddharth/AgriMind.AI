@@ -237,8 +237,8 @@ Open a farm and choose the **Calendar** tab. It lists the farm's jobs under Toda
 jobs assigned to them, and suggested jobs are not assigned to anyone when they are created.
 
 **The dates are general estimates by crop type, not advice for your field.** They are counted from the crop's "Sowing / transplanting date";
-weather, soil, variety and local practice are not taken into account. "Today" is the date on the farm, and a sowing date more than 2 years
-ahead is refused.
+weather, soil, variety and local practice are not taken into account. "Today" is the date on the farm. A sowing date before 1950 or more than
+2 years ahead is refused.
 
 **Where jobs come from.** Adding a crop with a sowing date, growing or planned, creates jobs such as land preparation, sowing, watering,
 weeding, pest check, harvest and storage. A crop without a date gets none, and a job whose time has already passed is not created. Tree and
@@ -248,11 +248,11 @@ their jobs when the server starts. Overdue jobs stay listed, also after a restar
 **Crops recorded late.** Of the stages that have already started, only the most recently started one gets a job, dated today, and only while
 it is still running. The earlier ones get none, so a watering or weeding check that is also due then will be missing: add your own task if you
 need it. A crop still marked "Planned" after its sowing date gets only the land preparation and sowing jobs that are still due; the rest
-follow when it is marked as growing. The app has no button for that yet: if the crop has been sown, abandon the planned crop and add it
-again as "Growing now".
+follow when it is marked as growing.
 
 **Changing things.** Use the buttons on the crop's row under **Fields & crops** (shown for growing and planned crops):
 
+- **Mark as sown** (planned crops) marks the crop as growing and adds its other jobs. A missing or future sowing date becomes today.
 - **Change sowing date** re-dates the unfinished suggested jobs, including dates you changed by hand. Jobs whose new time is already over, or
   whose stage started before a later one, are removed, and ones the calendar had removed earlier can come back.
 - **Record harvest** (growing crops) removes the other unfinished suggested jobs and keeps the storage and selling job, dated to the harvest.
