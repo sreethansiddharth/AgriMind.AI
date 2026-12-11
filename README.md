@@ -230,6 +230,44 @@ and restart the backend. To use Gemini instead, set `AGRIMIND_GEMINI_API_KEY` (o
   has not been reviewed by speakers. Admin screens are not translated. Names, messages and contact details are not sent; other
   free text a user typed may be, if it is shown outside those marked places. Free-tier limits can leave some text in English.
 
+## Season calendar
+
+Open a farm and choose the **Calendar** tab. It lists the farm's jobs under Today (overdue ones included), Next 7 days, Later and Done
+(the latest 20). Suggested jobs are marked "Suggested"; you can add your own tasks on the same page. Workers and viewers see only the
+jobs assigned to them, and suggested jobs are not assigned to anyone when they are created.
+
+**The dates are general estimates by crop type, not advice for your field.** They are counted from the crop's "Sowing / transplanting date";
+weather, soil, variety and local practice are not taken into account.
+
+**Where jobs come from.** Adding a crop with a sowing date, growing or planned, creates jobs such as land preparation, sowing, watering,
+weeding, pest check, harvest and storage. A crop without a date gets none, and a job whose time has already passed is not created. Tree and
+other perennial crops get only planting-year jobs (preparation, planting, watering, care). Crops recorded before the calendar existed get
+their jobs when the server starts. Overdue jobs stay listed, also after a restart.
+
+**Changing things.** Use the buttons on the crop's row under **Fields & crops** (shown for growing and planned crops):
+
+- **Change sowing date** re-dates the unfinished suggested jobs, including dates you changed by hand. Jobs whose new time is already over are
+  removed, and ones the calendar had removed earlier can come back.
+- **Record harvest** (growing crops) removes the other unfinished suggested jobs and keeps the storage and selling job, dated to the harvest.
+- **Abandon crop** removes its unfinished suggested jobs. Deleting the field does the same.
+
+Done jobs and your own tasks are not changed by any of these. A farm owner or manager can change a job's due date or **Remove** it; a worker
+cannot. A suggested job you remove is not suggested again.
+
+**Morning reminder.** One message a day per person, listing the jobs due that day and those overdue by up to 14 days.
+
+- It goes to the person the job is assigned to. An unassigned job goes to whoever recorded the crop (or created the task), while they can
+  still manage that farm's tasks, not to every owner and manager. Only active accounts get it.
+- It is sent between 07:00 and 20:59 local time, normally soon after 07:00. India and farms with no country use Indian time; for other
+  countries the time zone is guessed from the farm's longitude, so it can be an hour or two off. With farms in several zones, your oldest farm
+  decides.
+- **The server must be running** during those hours; if it is off for that whole window, that day's message is not sent later. Each person is
+  checked once a day, so a job added after that check is first included the next day.
+- It appears in the app's notifications, and on a phone if you have set up [phone notifications](#phone-notifications). No email is sent.
+  The phone shows only the number of jobs and stage names such as "sowing" or "harvest".
+- To turn reminders off for everyone, set `AGRIMIND_CALENDAR_REMINDERS=false` in `backend/.env` and restart the backend. The calendar itself
+  keeps working.
+
 ## Phone notifications
 
 The app's alerts can also arrive as notifications on a phone or computer (Web Push), even when the page is not open. They are off until the
@@ -275,7 +313,7 @@ and close the tunnel afterwards.
 
 **What a notification contains:** a general title for the topic (such as "New weather alert"), "Open AgriMind to read it.", the topic name and
 the page to open inside the app (which can include the ID of a farm or case), not the text of the alert. The exceptions are the new sign-in
-alert ("New sign-in to your account") and the test message. Only addresses of the Google, Mozilla, Apple and Microsoft push services are
+alert ("New sign-in to your account"), the morning farm-job reminder (see "Season calendar") and the test message. Only addresses of the Google, Mozilla, Apple and Microsoft push services are
 accepted, and at most 10 devices per user.
 
 **When they stop:** signing out, or revoking a session ("Where you're signed in"), stops notifications to that device. So does a sign-in that
