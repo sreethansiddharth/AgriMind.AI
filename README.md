@@ -31,7 +31,7 @@ npm run dev
 - **Payments** use a dev simulator that sends a *signed webhook* through the real verification path.
 - **Tests:** `cd backend && .venv/Scripts/python -m pytest` (more than 200 tests: auth, RBAC/tenant isolation, MFA/admin,
   audit-chain tampering, billing webhooks/idempotency (skipped while billing is switched off), uploads, Plant Doctor, escalation, irrigation, soil, crop advisor, assistant,
-  shop, market, phone notifications, production safety check). The last full run was 428 passed and 9 skipped.
+  shop, market, phone notifications, season calendar, production safety check). The last full run was 429 passed and 9 skipped.
 
 ## What is built
 
