@@ -24,6 +24,7 @@ from app.modules import (
     organisations, market, reference, shop, support, timeline, translate,  # noqa: F401 (timeline registers event handlers)
 )
 from app.modules.calendar import backfill
+from app.modules.reminders import start_reminders
 from app.seed import seed
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -90,6 +91,7 @@ async def lifespan(_: FastAPI):
         db.close()
     groundwater.start_refresher()  # keeps groundwater readings current for farms (new CGWB well data every few hours)
     market.start_refresher()  # keeps the stored mandi prices current and sends price alerts
+    start_reminders()  # one morning message a day with the farm jobs due
     yield
 
 

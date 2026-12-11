@@ -12,6 +12,7 @@ os.environ.update({
     "AGRIMIND_STORAGE_DIR": str(_tmp / "storage"),
     "AGRIMIND_JOBS_EAGER": "true",
     "AGRIMIND_MARKET_AUTO_REFRESH": "false",
+    "AGRIMIND_CALENDAR_REMINDERS": "false",
     "AGRIMIND_DATA_GOV_API_KEY": "",
     "AGRIMIND_WEATHER_PROVIDER": "disabled",
     "AGRIMIND_VISION_PROVIDER": "symptom_features",

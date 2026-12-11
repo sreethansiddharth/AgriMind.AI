@@ -96,6 +96,7 @@ class Settings(BaseSettings):
     data_gov_api_key: str | None = None
     market_auto_refresh: bool = True
     market_refresh_minutes: int = 360
+    calendar_reminders: bool = True  # one morning message a day listing the farm jobs due
 
     jobs_eager: bool = False  # run background jobs inline (tests)
     # Groundwater agent: how often the background refresher looks for new CGWB well readings (WRIS telemetry arrives every few hours),
