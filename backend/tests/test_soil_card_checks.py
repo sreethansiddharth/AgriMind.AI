@@ -1,0 +1,189 @@
+import base64
+import json
+import logging
+from datetime import date
+
+import httpx
+import pytest
+
+from app.ai import gemini, soil_card
+from app.ai.soil_card import SoilCardUnavailable, check_card, read_card
+
+TODAY = date(2026, 12, 11)
+EMPTY = {"is_soil_card": False, "values": {}, "flags": {}, "sample_date": None, "lab_name": None, "soil_texture": None}
+
+
+def card(values=None, **kw):
+    return check_card({"is_soil_card": True, "values": values or {}, **kw}, TODAY)
+
+
+def v(value, unit="", word=""):
+    return {"value": value, "unit": unit, "word": word}
+
+
+def test_plain_values_are_kept():
+    r = card({"ph": v(6.8), "nitrogen_kg_ha": v(300, "kg/ha", "Medium"), "zinc_ppm": v(1, "mg/kg")})
+    assert r["is_soil_card"] is True and r["flags"] == {}
+    assert r["values"] == {"ph": 6.8, "nitrogen_kg_ha": 300.0, "zinc_ppm": 1.0}
+
+
+@pytest.mark.parametrize("key,low,high", [
+    ("ph", 3, 11), ("ec_ds_m", 0, 20), ("organic_carbon_pct", 0, 5), ("nitrogen_kg_ha", 0, 1500),
+    ("phosphorus_kg_ha", 0, 300), ("potassium_kg_ha", 0, 2000), ("sulphur_ppm", 0, 300), ("zinc_ppm", 0, 50),
+    ("iron_ppm", 0, 300), ("manganese_ppm", 0, 300), ("copper_ppm", 0, 50), ("boron_ppm", 0, 30),
+])
+def test_out_of_range_is_dropped_and_flagged(key, low, high):
+    assert card({key: v(low)})["values"] == {key: low}
+    assert card({key: v(high)})["values"] == {key: high}
+    for bad in (low - 0.1, high + 0.1, 10 ** 400):
+        r = card({key: v(bad)})
+        assert r["values"] == {} and r["flags"] == {key: "out of the usual range"}
+
+
+@pytest.mark.parametrize("key,unit", [
+    ("ph", ""), ("ec_ds_m", "dS/m"), ("ec_ds_m", "mS / cm"), ("ec_ds_m", "MMHOS/CM"), ("organic_carbon_pct", "%"),
+    ("nitrogen_kg_ha", "Kg/Ha"), ("phosphorus_kg_ha", "kg / ha"), ("potassium_kg_ha", "kg/ha"), ("sulphur_ppm", "PPM"),
+    ("boron_ppm", "mg/kg"), ("iron_ppm", ""), ("iron_ppm", None),
+])
+def test_accepted_units(key, unit):
+    assert card({key: v(4, unit)})["values"] == {key: 4.0}
+
+
+@pytest.mark.parametrize("key,unit", [
+    ("ph", "%"), ("ec_ds_m", "uS/cm"), ("organic_carbon_pct", "g/kg"), ("nitrogen_kg_ha", "kg/acre"),
+    ("phosphorus_kg_ha", "ppm"), ("zinc_ppm", "kg/ha"),
+])
+def test_wrong_unit_is_dropped(key, unit):
+    r = card({key: v(4, unit)})
+    assert r["values"] == {} and r["flags"] == {key: "different unit on the card"}
+
+
+@pytest.mark.parametrize("key,value,word", [
+    ("nitrogen_kg_ha", 700, "Low"), ("nitrogen_kg_ha", 100, "High"), ("nitrogen_kg_ha", 100, "Medium"),
+    ("phosphorus_kg_ha", 5, "Sufficient"), ("zinc_ppm", 2, "Deficient"), ("zinc_ppm", 0.1, "Sufficient"),
+    ("zinc_ppm", 2, "Very Low"), ("zinc_ppm", 0.1, "Very High"), ("ph", 8.0, "Acidic"), ("ph", 5.0, "Neutral"),
+    ("ph", 7.0, "Alkaline"), ("ec_ds_m", 0.2, "High"), ("ec_ds_m", 5.0, "Low"),
+])
+def test_contradicting_word_flags_but_keeps(key, value, word):
+    r = card({key: v(value, word=word)})
+    assert r["values"] == {key: value} and r["flags"] == {key: "does not match the word printed beside it"}
+
+
+@pytest.mark.parametrize("key,value,word", [
+    ("nitrogen_kg_ha", 100, "  very   LOW "), ("nitrogen_kg_ha", 400, "medium"), ("nitrogen_kg_ha", 700, "Very High"),
+    ("nitrogen_kg_ha", 700, "Sufficient"), ("zinc_ppm", 2, "High"), ("zinc_ppm", 0.1, "Low"), ("ph", 5.0, "Acidic"),
+    ("ph", 6.0, "Slightly acidic"), ("ph", 6.5, "Neutral"), ("ph", 7.5, "Neutral"), ("ph", 9.0, "Alkaline"),
+    ("ec_ds_m", 0.2, "Low"), ("ec_ds_m", 0.2, "Normal"), ("nitrogen_kg_ha", 100, "see note"), ("ph", 7.0, "Low"),
+])
+def test_matching_or_unknown_word_is_not_flagged(key, value, word):
+    r = card({key: v(value, word=word)})
+    assert r["values"] == {key: value} and r["flags"] == {}
+
+
+def test_non_numbers_and_unknown_keys_are_ignored():
+    r = card({"ph": v("6.8"), "ec_ds_m": v(True), "zinc_ppm": v(float("nan")), "iron_ppm": v(float("inf")),
+              "boron_ppm": v(None), "copper_ppm": 3, "molybdenum_ppm": v(1), "notes": v(1), "soil_texture": v(1)})
+    assert r["values"] == {} and r["flags"] == {}
+    assert card("nonsense")["values"] == {}
+
+
+def test_personal_keys_are_ignored():
+    r = check_card({"is_soil_card": True, "farmer_name": "A Person", "phone": "9999999999",
+                    "values": {"ph": {**v(7), "address": "Somewhere"}, "aadhaar": v(1)}}, TODAY)
+    assert r == {**EMPTY, "is_soil_card": True, "values": {"ph": 7.0}}
+
+
+def test_not_a_card_returns_nothing():
+    for flag in (False, None, "true"):
+        r = check_card({"is_soil_card": flag, "values": {"ph": v(7)}, "sample_date": "2026-01-01",
+                        "lab_name": "Lab", "soil_type": "black"}, TODAY)
+        assert r == EMPTY
+
+
+def test_sample_date_must_be_real_and_in_range():
+    for good in ("2000-01-01", "2026-12-11"):
+        assert card(sample_date=good)["sample_date"] == good
+    for bad in ("1999-12-31", "2026-12-12", "2026-02-30", "11/12/2026", "20260101", 2026, None):
+        assert card(sample_date=bad)["sample_date"] is None
+
+
+def test_lab_name_is_trimmed():
+    assert card(lab_name="  District Lab  ")["lab_name"] == "District Lab"
+    assert card(lab_name="x" * 300)["lab_name"] == "x" * 120
+    assert card(lab_name="   ")["lab_name"] is None and card(lab_name=5)["lab_name"] is None
+
+
+def test_soil_type_must_match_a_known_soil():
+    assert card(soil_type="black")["soil_texture"] == "black"
+    assert card(soil_type=" Black Cracking Clay ")["soil_texture"] == "black"
+    assert card(soil_type="moon dust")["soil_texture"] is None and card(soil_type=["black"])["soil_texture"] is None
+
+
+# ---------- the reader ----------
+
+def _gemini(monkeypatch, respond, key="test-key"):
+    """Stub the HTTP call; returns the list of requests made."""
+    sent = []
+    monkeypatch.setattr(gemini, "get_api_key", lambda: key)
+
+    def post(self, url, **kw):
+        sent.append({"url": url, "timeout": self.timeout, **kw})
+        return respond()
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    return sent
+
+
+def _reply(text):
+    return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}}]})
+
+
+def test_reader_sends_the_image_and_returns_the_object(monkeypatch):
+    obj = {"is_soil_card": True, "values": {"ph": v(7)}}
+    sent = _gemini(monkeypatch, lambda: _reply("```json\n" + json.dumps(obj) + "\n```"))
+    assert read_card(b"jpeg-bytes") == obj
+    assert len(sent) == 1
+    assert sent[0]["headers"] == {"x-goog-api-key": "test-key"} and "test-key" not in sent[0]["url"]
+    assert sent[0]["timeout"] == httpx.Timeout(45.0)
+    parts = sent[0]["json"]["contents"][0]["parts"]
+    assert parts[0]["inline_data"] == {"mime_type": "image/jpeg", "data": base64.b64encode(b"jpeg-bytes").decode()}
+    prompt = json.dumps(sent[0]["json"]).lower()
+    for word in ("name", "address", "phone", "id number", "never"):
+        assert word in prompt
+
+
+def test_reader_errors_become_unavailable(monkeypatch):
+    sent = _gemini(monkeypatch, lambda: _reply("{}"), key=None)
+    with pytest.raises(SoilCardUnavailable):
+        read_card(b"x")
+    assert sent == []
+
+    def refused():
+        raise httpx.ConnectError("offline")
+
+    for respond in (lambda: httpx.Response(429), lambda: httpx.Response(500), lambda: httpx.Response(403),
+                    lambda: _reply("not json"), lambda: _reply("[1]"), lambda: httpx.Response(200, json=[]),
+                    lambda: httpx.Response(200, content=b"<html>"), refused):
+        _gemini(monkeypatch, respond)
+        with pytest.raises(SoilCardUnavailable):
+            read_card(b"x")
+
+
+def test_reader_falls_back_to_another_model(monkeypatch):
+    replies = iter([httpx.Response(429), _reply('{"is_soil_card": false}')])
+    sent = _gemini(monkeypatch, lambda: next(replies))
+    assert read_card(b"x") == {"is_soil_card": False}
+    assert len(sent) == 2 and sent[0]["url"] != sent[1]["url"]
+
+
+def test_reader_logs_no_content(monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    secret = "SECRET-FARMER-DETAILS"
+    for respond in (lambda: httpx.Response(500, text=secret), lambda: _reply(secret), lambda: _reply(f'["{secret}"]')):
+        _gemini(monkeypatch, respond)
+        with pytest.raises(SoilCardUnavailable):
+            read_card(secret.encode())
+    assert caplog.records
+    assert secret not in caplog.text and base64.b64encode(secret.encode()).decode() not in caplog.text
+    assert "test-key" not in caplog.text
+    assert soil_card.log.name == "agrimind.soil_card"
