@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session as DbSession
 
 from app.core import jobs
@@ -58,10 +58,13 @@ def _candidates(db: DbSession) -> dict[uuid.UUID, set[uuid.UUID]]:
     return found
 
 
-def _due_tasks(db: DbSession, user_id: uuid.UUID, farm_ids: list[uuid.UUID], day) -> list[Task]:
+def _due_tasks(db: DbSession, user_id: uuid.UUID, farm_ids: list[uuid.UUID], manage_ids: list[uuid.UUID], day) -> list[Task]:
+    # an unassigned task falls to its creator only while they manage the farm's tasks: others do not see it in the list
+    mine = or_(Task.assignee_id == user_id,
+               and_(Task.assignee_id.is_(None), Task.created_by == user_id, Task.farm_id.in_(manage_ids)))
     return list(db.scalars(
         select(Task).outerjoin(Field, Field.id == Task.field_id)
-        .where(Task.farm_id.in_(farm_ids), _recipient == user_id, Task.status.in_(_UNFINISHED), Task.dismissed.is_not(True),
+        .where(Task.farm_id.in_(farm_ids), mine, Task.status.in_(_UNFINISHED), Task.dismissed.is_not(True),
                Task.due_date.between(day - timedelta(days=OVERDUE_DAYS), day),
                Field.deleted_at.is_(None))  # also true for a task with no field
         .order_by(Task.due_date, Task.created_at)))
@@ -83,7 +86,7 @@ def _message(tasks: list[Task]) -> dict:
 def _remind(db: DbSession, user_id: uuid.UUID, linked: set[uuid.UUID], farms: dict[uuid.UUID, Farm], now: datetime) -> bool:
     """Consider one person for their local day. True when a message went to them. Does not commit."""
     user = db.get(User, user_id)
-    if not user or user.status == "deleted":
+    if not user or user.status != "active":
         return False
     farm_ids = [i for i in accessible_farm_ids(db, user, "task.read") if i in linked]
     if not farm_ids:
@@ -98,7 +101,7 @@ def _remind(db: DbSession, user_id: uuid.UUID, linked: set[uuid.UUID], farms: di
         return False
     db.add(CalendarReminder(user_id=user_id, day=day))
     db.flush()  # a second sender running at the same moment fails here, before anything is queued
-    tasks = _due_tasks(db, user_id, farm_ids, day)
+    tasks = _due_tasks(db, user_id, farm_ids, accessible_farm_ids(db, user, "task.manage"), day)
     if tasks:
         notify(db, user_id, "task", **_message(tasks))
     return bool(tasks)

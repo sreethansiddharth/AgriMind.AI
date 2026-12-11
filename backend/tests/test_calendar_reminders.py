@@ -2,10 +2,11 @@ import uuid
 from datetime import UTC, date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import pytest
 from sqlalchemy import select
 
 from app.core import database
-from app.models import CalendarReminder, Farm, FarmMember, Notification, Task
+from app.models import CalendarReminder, Farm, FarmMember, Notification, Task, User
 from app.modules import reminders
 from app.modules.reminders import farm_zone, send_due_reminders, start_reminders
 from tests.conftest import create_farm, make_user
@@ -214,3 +215,44 @@ def test_no_background_thread_in_tests(monkeypatch):
     monkeypatch.setattr(get_settings(), "calendar_reminders", True)
     start_reminders()
     assert reminders._started is False
+
+
+def test_creator_fallback_needs_task_manage_an_assignee_only_task_read():
+    api, farm, uid = setup()
+    others = {}
+    for role in ("viewer", "worker", "manager"):
+        make_user(f"{role}@example.com")
+        others[role] = _user_id(f"{role}@example.com")
+        add_member(farm, others[role], role)
+        add_task(farm, others[role], f"Made by the {role}")
+    add_task(farm, uid, "Given to the viewer", assignee_id=others["viewer"])
+    assert run() == 2
+    assert sent(others["worker"]) == []  # demoted since making the task: the task list no longer shows it to them
+    assert sent(others["viewer"])[0].body == "1 job(s) today: Given to the viewer"
+    assert sent(others["manager"])[0].body == "1 job(s) today: Made by the manager"
+
+
+@pytest.mark.parametrize("status", ["suspended", "deletion_requested", "deleted"])
+def test_only_active_users_are_notified(status):
+    _, farm, uid = setup()
+    add_task(farm, uid)
+    with database.SessionLocal() as db:
+        db.get(User, uid).status = status
+        db.commit()
+    assert run() == 0
+    assert sent(uid) == [] and recorded() == []
+
+
+def test_an_abandoned_crops_jobs_produce_no_reminder():
+    api, farm, uid = setup()
+    field = api.post(f"/api/v1/farms/{farm['id']}/fields", json={"name": "North"}).json()
+    today = date.today()  # the calendar dates jobs from the real day
+    r = api.post(f"/api/v1/farms/{farm['id']}/crop-cycles",
+                 json={"field_id": field["id"], "crop_code": "rice", "status": "active", "sowing_date": today.isoformat()})
+    assert r.status_code == 201, r.text
+    with database.SessionLocal() as db:
+        assert db.scalars(select(Task).where(Task.due_date == today, Task.status == "open")).first()  # something was due
+    r = api.patch(f"/api/v1/farms/{farm['id']}/crop-cycles/{r.json()['id']}", json={"status": "abandoned"})
+    assert r.status_code == 200, r.text
+    assert run(datetime(today.year, today.month, today.day, 2, 30, tzinfo=UTC)) == 0
+    assert sent(uid) == []
