@@ -143,17 +143,67 @@ async function storeShell(cache, res, html) {
   } catch (e) {
     previous = null;
   }
-  if (!previous || previous.join("\n") !== refs.join("\n")) {
-    for (const req of await cache.keys()) {
-      const path = new URL(req.url).pathname;
-      if (path.indexOf("/assets/") === 0 && refs.indexOf(path) === -1) await cache.delete(req);
+  const headers = { "content-type": "text/html; charset=utf-8" };
+  try {
+    await cache.put(INDEX_KEY, new Response(html, { status: 200, headers }));
+    await cache.put(ROOT_KEY, new Response(html, { status: 200, headers }));
+    await cache.put(SET_KEY, new Response(JSON.stringify(refs), { headers: { "content-type": "application/json" } }));
+  } catch (e) {
+    return false; // a write failed (storage full): keep everything, prune nothing
+  }
+  // Prune only when a previous set is known and differs (a new deploy); an unknown set may hold files that a
+  // priming message cached, so nothing is deleted then. The new shell is already written at this point.
+  if (previous && previous.join("\n") !== refs.join("\n")) {
+    try {
+      for (const req of await cache.keys()) {
+        const path = new URL(req.url).pathname;
+        if (path.indexOf("/assets/") === 0 && refs.indexOf(path) === -1) await cache.delete(req);
+      }
+    } catch (e) {
+      // pruning is best effort
     }
   }
-  const headers = { "content-type": "text/html; charset=utf-8" };
-  await cache.put(INDEX_KEY, new Response(html, { status: 200, headers }));
-  await cache.put(ROOT_KEY, new Response(html, { status: 200, headers }));
-  await cache.put(SET_KEY, new Response(JSON.stringify(refs), { headers: { "content-type": "application/json" } }));
+  await dropOldCaches(cache);
   return true;
+}
+
+// True when this cache holds a shell and every file it references.
+async function hasCompleteShell(cache) {
+  try {
+    const stored = await cache.match(SET_KEY);
+    if (!stored || !(await cache.match(INDEX_KEY))) return false;
+    const refs = await stored.json();
+    for (const r of refs) if (!(await cache.match(r, MATCH))) return false;
+    return refs.length > 0;
+  } catch (e) {
+    return false;
+  }
+}
+
+// Older versions' caches are deleted only once this version's cache holds a complete shell.
+async function dropOldCaches(cache) {
+  try {
+    if (!(await hasCompleteShell(cache))) return;
+    const names = await caches.keys();
+    await Promise.all(names.filter((n) => n.indexOf(CACHE_PREFIX) === 0 && n !== CACHE_NAME).map((n) => caches.delete(n)));
+  } catch (e) {
+    // ignore
+  }
+}
+
+// Looks in this version's cache first, then in any older one that is still kept.
+async function lookup(request) {
+  try {
+    const names = (await caches.keys()).filter((n) => n.indexOf(CACHE_PREFIX) === 0);
+    names.sort((a, b) => (a === CACHE_NAME ? -1 : b === CACHE_NAME ? 1 : a < b ? 1 : -1));
+    for (const n of names) {
+      const hit = await (await caches.open(n)).match(request, MATCH);
+      if (hit) return hit;
+    }
+  } catch (e) {
+    // fall through
+  }
+  return null;
 }
 
 async function refreshShell(cache) {
@@ -189,10 +239,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       try {
-        const names = await caches.keys();
-        await Promise.all(
-          names.filter((n) => n.indexOf(CACHE_PREFIX) === 0 && n !== CACHE_NAME).map((n) => caches.delete(n)),
-        );
+        await dropOldCaches(await caches.open(CACHE_NAME));
       } catch (e) {
         // ignore
       }
@@ -201,12 +248,7 @@ self.addEventListener("activate", (event) => {
 });
 
 async function cachedShell() {
-  try {
-    const cache = await caches.open(CACHE_NAME);
-    return (await cache.match(INDEX_KEY, MATCH)) || (await cache.match(ROOT_KEY, MATCH)) || null;
-  } catch (e) {
-    return null;
-  }
+  return (await lookup(INDEX_KEY)) || (await lookup(ROOT_KEY));
 }
 
 // track(promise) registers background work that must finish before the worker may stop.
@@ -230,7 +272,7 @@ async function navigationResponse(request, track) {
   });
   try {
     const first = await Promise.race([network, timeout]);
-    if (first && first.ok) return first;
+    if (first && (first.ok || first.type === "opaqueredirect")) return first; // redirects pass through
     const shell = await cachedShell();
     if (shell) return shell; // slow, failing (5xx) or non-ok answer: use the saved shell
     return first || network; // nothing saved: wait for the network or fail normally
@@ -244,8 +286,13 @@ async function navigationResponse(request, track) {
 }
 
 async function assetResponse(request, track) {
-  const cache = await caches.open(CACHE_NAME);
-  const hit = await cache.match(request, MATCH);
+  let cache = null;
+  try {
+    cache = await caches.open(CACHE_NAME);
+  } catch (e) {
+    return fetch(request); // cache storage unavailable
+  }
+  const hit = (await cache.match(request, MATCH)) || (await lookup(request));
   if (hit) return hit;
   const res = await fetch(request);
   if (okAsset(res)) {
