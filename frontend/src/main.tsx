@@ -7,6 +7,7 @@ import { ToastProvider } from "./components/Toast";
 import "./index.css";
 import { ApiError } from "./lib/api";
 import { I18nProvider } from "./lib/i18n";
+import { primeAppShell } from "./lib/appShell";
 import { registerServiceWorker } from "./lib/push";
 
 const queryClient = new QueryClient({
@@ -34,4 +35,4 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 
-void registerServiceWorker();
+void registerServiceWorker().then(primeAppShell);
