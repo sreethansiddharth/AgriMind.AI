@@ -3,6 +3,8 @@ import { AlertTriangle, Camera, CheckCircle2, ExternalLink, ImagePlus, Mail, Map
 import { useEffect, useState } from "react";
 import { useKept, useKeptFiles } from "../lib/kept";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { NeedsSignal, SavedNote } from "../components/SavedNote";
+import { useOnline } from "../lib/offline/status";
 import { Badge, Button, Card, Checkbox, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Textarea, statusTone, useAction } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { confirmToast } from "../lib/toast";
@@ -31,7 +33,8 @@ export function CaseList() {
           {scope.data.limitations?.length > 0 && <ul className="mt-1 list-disc pl-5">{scope.data.limitations.map((l: string) => <li key={l}>{l}</li>)}</ul>}
         </Notice></div>
       )}
-      {q.isLoading ? <Spinner /> : q.data.items.length === 0 ? (
+      <SavedNote query={q} />
+      {q.isLoading ? <Spinner /> : q.error ? <ErrorNotice error={q.error} /> : q.data.items.length === 0 ? (
         <Empty title="No plant cases yet" icon={<Stethoscope className="h-10 w-10" />}>When a plant looks sick, start a check with 2–3 clear photos.</Empty>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -111,6 +114,7 @@ async function uploadPhotos(caseId: string, files: File[], followup = false) {
 const NEW_CASE = { field_id: "", crop_cycle_id: "", crop_code: "", affected_part: "leaf", symptoms: "", onset: "unknown", affected_share: "unknown", spreading_fast: false, share_location: false };
 
 export function NewCase() {
+  const online = useOnline();
   const [params] = useSearchParams();
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -144,7 +148,7 @@ export function NewCase() {
     setF((s) => ({ ...s, share_location: on }));
     if (on && navigator.geolocation) navigator.geolocation.getCurrentPosition((p) => setCoords({ lat: p.coords.latitude, lon: p.coords.longitude }), () => setF((s) => ({ ...s, share_location: false })));
   };
-  const submit = () => run(async () => {
+  const submit = () => online && run(async () => {   // the analysis needs a signal: never faked offline
     setSending(true);
     setStage("Creating case…");
     const body: any = { farm_id: farmId, field_id: f.field_id || null, crop_cycle_id: f.crop_cycle_id || null, crop_code: f.crop_code || null,
@@ -202,7 +206,8 @@ export function NewCase() {
         <Card title="3. Photos"><PhotoPicker files={files} setFiles={setFiles} /></Card>
         <UpgradeAwareError error={error} />
         {(busy || sending) && <Spinner label={stage} />}
-        <Button className="w-full sm:w-auto" busy={busy || sending} disabled={!farmId || !files.length || (!f.crop_cycle_id && !f.crop_code) || !me?.verified} onClick={submit}>Analyse photos</Button>
+        <NeedsSignal what="Analysing photos" />
+        <Button className="w-full sm:w-auto" busy={busy || sending} disabled={!online || !farmId || !files.length || (!f.crop_cycle_id && !f.crop_code) || !me?.verified} onClick={submit}>Analyse photos</Button>
         <p className="text-xs text-gray-500">Photos are resized on your phone before upload to save data, and location details inside the photo are removed.</p>
       </div>
     </>
@@ -391,6 +396,7 @@ function Photos({ c, onChange }: { c: any; onChange: () => void }) {
   const [files, setFiles] = useState<File[]>([]);
   const { busy, error, run } = useAction();
   const lastScanned = new Set(c.scans.filter((s: any) => s.status !== "failed").flatMap((s: any) => s.result?.image_quality?.map((q: any) => q.attachment_id) ?? []));
+  const online = useOnline();
   const unscanned = c.attachments.filter((a: any) => !lastScanned.has(a.id)).length;
   const [removing, setRemoving] = useState<string | null>(null);
   const remove = async (id: string) => {
@@ -420,7 +426,7 @@ function Photos({ c, onChange }: { c: any; onChange: () => void }) {
           <UpgradeAwareError error={error} />
           <div className="flex flex-wrap gap-2">
             {files.length > 0 && <Button busy={busy} onClick={() => run(async () => { await uploadPhotos(c.id, files, c.scans.length > 0); setFiles([]); onChange(); })}>Upload</Button>}
-            {unscanned > 0 && <Button variant="secondary" busy={busy} onClick={() => run(async () => { await api("/crop-scans", { body: { case_id: c.id } }); onChange(); })}>Analyse {unscanned} new photo{unscanned > 1 ? "s" : ""}</Button>}
+            {unscanned > 0 && <Button variant="secondary" busy={busy} disabled={!online} title={online ? undefined : "This needs a signal."} onClick={() => run(async () => { await api("/crop-scans", { body: { case_id: c.id } }); onChange(); })}>Analyse {unscanned} new photo{unscanned > 1 ? "s" : ""}</Button>}
           </div>
         </div>
       )}

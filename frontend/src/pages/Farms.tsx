@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LocateFixed, Plus, Sprout } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { SavedNote } from "../components/SavedNote";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, useAction } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { useMe } from "../lib/auth";
@@ -171,6 +172,7 @@ export default function Farms() {
     <>
       <PageHeader title="Farms" subtitle="Your farms and the farms shared with you."
         actions={!creating && <Button onClick={() => setParams({ new: "1" })} disabled={!me?.verified}><Plus className="h-4 w-4" />Add farm</Button>} />
+      <SavedNote query={q} />
       {creating && (
         <Card title="New farm" className="mb-5">
           <FarmForm onSaved={(farm) => { qc.invalidateQueries({ queryKey: ["farms"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); nav(`/farms/${farm.id}`); }} />

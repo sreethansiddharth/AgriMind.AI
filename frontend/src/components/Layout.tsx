@@ -2,19 +2,24 @@ import { useQuery } from "@tanstack/react-query";
 import { Bell, Building2, FlaskConical, Home, LifeBuoy, LogOut, Map, Microscope, PanelLeftClose, PanelLeftOpen, Shield, ShoppingCart, Sprout, Sparkles, Stethoscope, TrendingUp, User } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { hasRole, useMe, useSignOut } from "../lib/auth";
 import { useI18n } from "../lib/i18n";
 import { protect } from "../lib/translator";
 import ChatWidget from "./ChatWidget";
 import LanguageSelect from "./LanguageSelect";
+import OfflineBar from "./OfflineBar";
 import { AppBackdrop, SidebarScene } from "./Scenery";
 import { Notice, Spinner } from "./ui";
 
 export function RequireAuth({ children }: { children?: ReactNode }) {
-  const { data: me, isLoading } = useMe();
+  const { data: me, isLoading, error } = useMe();
   const loc = useLocation();
   if (isLoading) return <Spinner />;
+  // No connection and no saved sign-in on this phone: we cannot tell who this is, so do not send them to the login page.
+  if (!me && error instanceof ApiError && error.status === 0) {
+    return <div className="mx-auto max-w-md p-6"><Notice tone="warn" title="This needs a signal.">You are offline and nothing is saved on this phone yet. Connect to the internet to sign in.</Notice></div>;
+  }
   if (!me) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname)}`} replace />;
   return <>{children ?? <Outlet />}</>;
 }
@@ -98,9 +103,11 @@ export function AppLayout() {
     ...(isAdmin ? [{ to: "/admin", icon: <Shield className={ic} />, label: t("admin") }] : []),
   ];
   return (
-    <div className="min-h-screen lg:flex">
+    <div className="min-h-screen">
+    <OfflineBar />
+    <div className="min-h-[calc(100vh-var(--offline-bar-h,0px))] lg:flex">
       <AppBackdrop />
-      <aside className={`hidden shrink-0 bg-gradient-to-b from-[#14304a] via-[#16394f] to-[#123b33] text-white shadow-[6px_0_30px_-12px_rgba(10,30,50,.45)] transition-[width] duration-300 ease-out lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col ${collapsed ? "w-[84px]" : "w-64"}`}>
+      <aside className={`hidden shrink-0 bg-gradient-to-b from-[#14304a] via-[#16394f] to-[#123b33] text-white shadow-[6px_0_30px_-12px_rgba(10,30,50,.45)] transition-[width] duration-300 ease-out lg:sticky lg:top-[var(--offline-bar-h,0px)] lg:flex lg:h-[calc(100vh-var(--offline-bar-h,0px))] lg:flex-col ${collapsed ? "w-[84px]" : "w-64"}`}>
         <div className={`flex items-center gap-2 py-4 ${collapsed ? "flex-col px-2" : "px-4"}`}>
           <Link to="/dashboard" className="flex min-w-0 flex-1 items-center gap-3" title="AgriMind AI">
             <img src="/icon.svg" alt="" className="h-10 w-10 shrink-0 rounded-xl bg-white/95 p-0.5 shadow-md" />
@@ -134,7 +141,7 @@ export function AppLayout() {
         </div>
       </aside>
 
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/70 bg-white/75 px-4 py-3 backdrop-blur-xl lg:hidden">
+      <header className="sticky top-[var(--offline-bar-h,0px)] z-20 flex items-center justify-between border-b border-white/70 bg-white/75 px-4 py-3 backdrop-blur-xl lg:hidden">
         <Link to="/dashboard" className="flex items-center gap-2 font-bold text-leaf-800"><img src="/icon.svg" alt="" className="h-7 w-7" /> AgriMind</Link>
         <div className="flex items-center gap-1">
           <LanguageSelect className="max-w-[9rem] rounded-lg border-gray-300 py-1 text-sm" />
@@ -170,6 +177,7 @@ export function AppLayout() {
           </NavLink>
         ))}
       </nav>
+    </div>
     </div>
   );
 }

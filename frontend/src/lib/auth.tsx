@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError } from "./api";
+import { api, ApiError, SESSION_ERROR_CODES } from "./api";
 import { forgetAll } from "./kept";
+import { confirmLeaveWithPending } from "./offline/pending";
+import { accountSignedIn, cachedMe, sessionEnded } from "./offline/persist";
 import { removeThisDevice } from "./push";
 
 export type Me = {
@@ -34,9 +36,23 @@ export function useMe() {
     queryKey: ["me"],
     queryFn: async () => {
       try {
-        return await api<Me>("/auth/me");
+        const me = await api<Me>("/auth/me");
+        await accountSignedIn(me);   // puts back this account's saved data; removes another account's
+        return me;
       } catch (e) {
-        if (e instanceof ApiError && e.status === 401) return null;
+        if (e instanceof ApiError && e.status === 401) {
+          if (SESSION_ERROR_CODES.has(e.code)) sessionEnded();   // signed out for real: saved data is removed
+          return null;
+        }
+        if (e instanceof ApiError && e.status === 0) {
+          // No connection: a person who was signed in stays signed in, using the saved copy of /auth/me.
+          // When the connection returns, the app asks the server again (a real 401 then signs out as usual).
+          const saved = await cachedMe<Me>();
+          if (saved) {
+            await accountSignedIn(saved);
+            return saved;
+          }
+        }
         throw e;
       }
     },
@@ -48,6 +64,7 @@ export function useMe() {
 export function useSignOut() {
   const qc = useQueryClient();
   return async () => {
+    if (!(await confirmLeaveWithPending())) return;   // entries still waiting on this phone: ask first
     try {
       await removeThisDevice();
       await api("/auth/logout", { method: "POST" });

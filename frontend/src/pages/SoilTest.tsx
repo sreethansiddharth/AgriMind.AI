@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useKept } from "../lib/kept";
 import { Link } from "react-router-dom";
 import SoilCardReader, { type CardResult } from "../components/SoilCardReader";
+import { SavedNote } from "../components/SavedNote";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Textarea, useAction } from "../components/ui";
 import { api } from "../lib/api";
 import { confirmToast } from "../lib/toast";
@@ -147,6 +148,7 @@ export default function SoilTest() {
   return (
     <div className="space-y-4">
       <PageHeader title="Soil test" subtitle="Enter the results from your soil test. The Crop Advisor then uses your measured pH, salts and soil type instead of satellite guesses, so its advice fits your own soil." />
+      <SavedNote query={tests.data ? tests : farms} />
       {farms.isLoading ? <Spinner /> : !farms.data?.items.length ? (
         <Empty title="Add a farm first" icon={<FlaskConical className="h-10 w-10" />}>Soil tests are saved against a field on your farm. <Link to="/farms" className="font-semibold underline">Go to Farms</Link></Empty>
       ) : (

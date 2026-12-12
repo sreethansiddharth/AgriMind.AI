@@ -4,6 +4,7 @@
 // still saves its answer here.
 import { type Dispatch, type SetStateAction, useEffect, useState, useSyncExternalStore } from "react";
 import { useMe } from "./auth";
+import { clearSavedData } from "./offline/persist";
 
 const PREFIX = "am_kept:";
 const DB = "am_kept";
@@ -122,4 +123,5 @@ export async function forgetAll(): Promise<void> {
   store.clear();
   session.remove((k) => k.startsWith(PREFIX));
   await photos("readwrite", (s) => s.clear());
+  await clearSavedData();  // the saved information and waiting entries of this account (lib/offline)
 }

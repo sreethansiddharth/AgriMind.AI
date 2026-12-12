@@ -8,6 +8,8 @@ import "./index.css";
 import { ApiError } from "./lib/api";
 import { I18nProvider } from "./lib/i18n";
 import { primeAppShell } from "./lib/appShell";
+import { startOfflineSaving } from "./lib/offline/persist";
+import { isOnline } from "./lib/offline/status";
 import { registerAppWorker } from "./lib/push";
 
 const queryClient = new QueryClient({
@@ -15,11 +17,20 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       refetchOnWindowFocus: false,
-      // Retry transient network failures (slow rural connections), never auth/permission errors.
-      retry: (count, err) => err instanceof ApiError && (err.status === 0 || err.status >= 500) && count < 2,
+      // networkMode "always": with the default ("online") a query that starts while offline is PAUSED, never fails: it has no
+      // data and no error, so pages either spin forever or read `data.items` of undefined. "always" makes every query run, so
+      // offline it fails at once with ApiError status 0 and the page shows "This needs a signal." (ErrorNotice), or the saved
+      // copy when one exists. The same setting is used for mutations, so a save offline fails clearly instead of hanging.
+      networkMode: "always",
+      // Saved data is not asked for again while offline (it would only turn into an error); online it refetches when stale.
+      refetchOnMount: (query) => isOnline() || query.state.data === undefined,
+      // Retry transient network failures (slow rural connections), never auth/permission errors, and never while offline.
+      retry: (count, err) => err instanceof ApiError && (err.status === 0 || err.status >= 500) && isOnline() && count < 2,
     },
+    mutations: { networkMode: "always" },
   },
 });
+startOfflineSaving(queryClient);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

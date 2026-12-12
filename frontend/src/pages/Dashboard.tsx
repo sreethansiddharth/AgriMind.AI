@@ -9,6 +9,7 @@ import { FarmScene, sceneTimeNow } from "../components/FarmHero";
 import { CropArt, DoctorArt, EmptyArt, HelpArt, SoilArt, StatArt } from "../components/FarmArt";
 import MfaNudge from "../components/MfaNudge";
 import { useToast } from "../components/Toast";
+import { SavedNote } from "../components/SavedNote";
 import { Badge, Button, Card, ErrorNotice, Spinner, Stat, statusTone } from "../components/ui";
 import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
@@ -269,6 +270,7 @@ export default function Dashboard() {
   return (
     <>
       <WelcomeToast d={d} name={name} userId={me?.id} />
+      <SavedNote query={q} />
       <Hero name={name} plan={d.plan.name} farms={d.farms} userId={me?.id} country={me?.profile.country ?? undefined}
         action={d.farms.length === 0
           ? <Link to="/farms?new=1"><Button className="!bg-none bg-white !text-leaf-800 shadow-md hover:bg-leaf-50"><Plus className="h-4 w-4" />Add your first farm</Button></Link>

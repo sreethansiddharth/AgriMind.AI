@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Droplets, Flag } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useOnline } from "../lib/offline/status";
+import { NeedsSignal } from "../components/SavedNote";
 import { Badge, Button, Card, ErrorNotice, Input, Notice, PageHeader, Select, useAction } from "../components/ui";
 import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
@@ -126,7 +128,8 @@ export default function CropRecommendation() {
       }
     }
   };
-  const submit = async (e: React.FormEvent) => { e.preventDefault(); await go(); };
+  const online = useOnline();
+  const submit = async (e: React.FormEvent) => { e.preventDefault(); if (!online) return; await go(); };  // needs a signal: never faked offline
 
   // Arriving from the Soil Test page (?farm=...): pick that farm and run straight away so the new test is used.
   const [params] = useSearchParams();
@@ -210,7 +213,8 @@ export default function CropRecommendation() {
             </p>
           )}
           <ErrorNotice error={error} />
-          <Button type="submit" busy={busy || loading} disabled={!valid && !hasPlace}>Recommend crops</Button>
+          <NeedsSignal what="The Crop Advisor" />
+          <Button type="submit" busy={busy || loading} disabled={(!valid && !hasPlace) || !online}>Recommend crops</Button>
           {!valid && !hasPlace && <p className="text-xs text-gray-500">Use your location or drop a coordinate, or choose a country and a state or district.</p>}
           {(busy || loading) && <p className="text-xs text-gray-500">Fetching climate and soil data for this location — this can take a few seconds the first time.</p>}
         </form>

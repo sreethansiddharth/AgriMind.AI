@@ -4,7 +4,9 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { api, errorMessage } from "../lib/api";
 import { useMe } from "../lib/auth";
+import { useOnline } from "../lib/offline/status";
 import { confirmToast } from "../lib/toast";
+import { NeedsSignal } from "./SavedNote";
 
 type Msg = { role: "user" | "assistant"; content: string };
 const SUGGESTIONS = [
@@ -41,6 +43,7 @@ function Formatted({ text }: { text: string }) {
 
 export default function ChatWidget() {
   const [open, setOpen] = useState(false);
+  const online = useOnline();
   // The conversation is saved with the account on the server, so it is there again after signing out and back in.
   const qc = useQueryClient();
   const { data: me } = useMe();
@@ -64,7 +67,7 @@ export default function ChatWidget() {
 
   const send = async (text: string) => {
     const content = text.trim();
-    if (!content || busy || history.isLoading) return;
+    if (!content || busy || history.isLoading || !online) return;   // the assistant needs a signal: nothing is made up offline
     await qc.cancelQueries({ queryKey: historyKey });  // a refresh arriving now would hide the new question
     const next: Msg[] = [...messages, { role: "user", content }];
     setMessages(next);
@@ -114,6 +117,7 @@ export default function ChatWidget() {
             <button aria-label="Close assistant" onClick={() => setOpen(false)} className="rounded p-1.5 hover:bg-leaf-600"><X className="h-5 w-5" /></button>
           </header>
           <div className="flex-1 space-y-3 overflow-y-auto p-3 text-sm" aria-live="polite">
+            <NeedsSignal what="The farm assistant" />
             {unavailable && (
               <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-amber-900">
                 The assistant is switched off on this server.
@@ -153,7 +157,7 @@ export default function ChatWidget() {
             <textarea aria-label="Your question" rows={1} value={input} maxLength={4000} onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
               placeholder="Type your question…" className="max-h-32 min-h-[44px] flex-1 resize-none rounded-lg border-gray-300 text-base" />
-            <button type="submit" disabled={busy || !input.trim() || !!unavailable} aria-label="Send" className="flex h-11 w-11 items-center justify-center rounded-lg bg-leaf-600 text-white disabled:bg-leaf-300"><Send className="h-5 w-5" /></button>
+            <button type="submit" disabled={busy || !online || !input.trim() || !!unavailable} aria-label="Send" className="flex h-11 w-11 items-center justify-center rounded-lg bg-leaf-600 text-white disabled:bg-leaf-300"><Send className="h-5 w-5" /></button>
           </form>
         </section>
       )}

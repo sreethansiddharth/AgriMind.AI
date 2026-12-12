@@ -6,6 +6,7 @@ import { useMe } from "../lib/auth";
 import { groupTasks, isFinished, localToday } from "../lib/calendar";
 import { confirmToast } from "../lib/toast";
 import { fmtDate, label } from "../lib/util";
+import { SavedNote } from "./SavedNote";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, Select, Spinner, useAction } from "./ui";
 
 const SECTIONS = [["today", "Today"], ["week", "Next 7 days"], ["later", "Later"], ["done", "Done"]] as const;
@@ -41,6 +42,7 @@ export default function Calendar({ farm }: { farm: any }) {
   }
   return (
     <div className="space-y-4">
+      <SavedNote query={tasks} />
       {can("task.manage") && <NewTask farm={farm} refresh={refresh} />}
       {body}
     </div>

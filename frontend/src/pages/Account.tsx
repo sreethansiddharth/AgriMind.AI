@@ -8,6 +8,7 @@ import { api, ApiError } from "../lib/api";
 import { useMe, useSignOut, type Me } from "../lib/auth";
 import { useI18n } from "../lib/i18n";
 import { forgetAll } from "../lib/kept";
+import { confirmLeaveWithPending } from "../lib/offline/pending";
 import { fmtDate, label } from "../lib/util";
 import { useCountryOptions } from "../lib/world";
 
@@ -173,7 +174,7 @@ function Security({ me, setupPrompt }: { me: Me; setupPrompt: boolean }) {
         </Card>
       )}
 
-      <Card title="Where you're signed in" actions={<Button variant="secondary" onClick={async () => { await api("/auth/logout-all", { method: "POST" }); await forgetAll(); window.location.href = "/login"; }}>Sign out everywhere</Button>}>
+      <Card title="Where you're signed in" actions={<Button variant="secondary" onClick={async () => { if (!(await confirmLeaveWithPending())) return; await api("/auth/logout-all", { method: "POST" }); await forgetAll(); window.location.href = "/login"; }}>Sign out everywhere</Button>}>
         {sessions.isLoading ? <Spinner /> : (
           <ul className="divide-y text-sm">{sessions.data.items.map((s: any) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -258,7 +259,7 @@ function Privacy() {
         <div className="flex flex-wrap items-end gap-2">
           <div className="flex-1"><Input label='Type DELETE to confirm' value={confirmText} onChange={(e) => setConfirmText(e.target.value)} /></div>
           <Button variant="danger" disabled={confirmText !== "DELETE"} busy={del.busy}
-            onClick={() => del.guarded(async () => { await api("/account/delete", { body: { confirm: "DELETE" } }); await forgetAll(); window.location.href = "/"; })}>Delete my account</Button>
+            onClick={() => del.guarded(async () => { if (!(await confirmLeaveWithPending())) return; await api("/account/delete", { body: { confirm: "DELETE" } }); await forgetAll(); window.location.href = "/"; })}>Delete my account</Button>
         </div>
         {del.prompt}<ErrorNotice error={del.error} />
       </Card>

@@ -1,6 +1,6 @@
 import { Loader2 } from "lucide-react";
 import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
-import { errorMessage } from "../lib/api";
+import { ApiError, errorMessage } from "../lib/api";
 import { HillWave } from "./Scenery";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -113,6 +113,8 @@ export function Notice({ tone = "info", title, children }: { tone?: keyof typeof
 
 export function ErrorNotice({ error }: { error: unknown }) {
   if (!error) return null;
+  // no connection: say it plainly instead of "No connection. Check your internet..." text from a failed call
+  if (error instanceof ApiError && error.status === 0) return <Notice tone="warn" title="This needs a signal.">Connect to the internet and try again.</Notice>;
   return <Notice tone="error">{errorMessage(error)}</Notice>;
 }
 

@@ -3,6 +3,8 @@
 // Every save/delete/upload shows a toast (lib/actionMessages.ts), and failures show an error toast, site-wide.
 
 import { isQuietError, successMessage } from "./actionMessages";
+import { sessionEnded } from "./offline/persist";
+import { reportNetwork } from "./offline/status";
 import { notify } from "./toast";
 
 export class ApiError extends Error {
@@ -71,11 +73,12 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
 }
 
 // Error codes the server uses when the session itself is gone (see get_auth in backend/app/core/deps.py).
-const SESSION_ERROR_CODES = new Set(["not_authenticated", "session_revoked", "account_inactive"]);
+export const SESSION_ERROR_CODES = new Set(["not_authenticated", "session_revoked", "account_inactive"]);
 
 function toastFailure(e: unknown, method: string, path: string) {
   if (!(e instanceof ApiError) || isQuietError(method, path)) return;
   if (e.status === 0) {
+    if (method === "GET") return;  // the offline bar already says so; page loads show their own "needs a signal" note
     notify({ tone: "error", key: "offline", title: "You're offline", description: e.message, duration: 8000 });
   } else if (e.status === 401 && SESSION_ERROR_CODES.has(e.code)) {
     if (method !== "GET") notify({ tone: "warning", key: "session", title: "Please sign in again", description: "Your session has ended." });
@@ -110,7 +113,9 @@ async function request<T = any>(path: string, opts: Options = {}, retry = true):
   let res: Response;
   try {
     res = await fetch(url, { method, headers, body, credentials: "include" });
+    reportNetwork(true);
   } catch {
+    reportNetwork(false);
     throw new ApiError(0, "network_error", "No connection. Check your internet and try again.");
   }
   if (res.status === 401 && retry && !path.startsWith("/auth/login") && !path.startsWith("/auth/refresh")) {
@@ -122,6 +127,8 @@ async function request<T = any>(path: string, opts: Options = {}, retry = true):
   if (!res.ok) {
     const data = await res.json().catch(() => null);
     const err = data?.error;
+    // the session itself is gone (not a wrong password): the saved copy of this account's data must not stay on the phone
+    if (res.status === 401 && SESSION_ERROR_CODES.has(err?.code) && !path.startsWith("/auth/login")) sessionEnded();
     throw new ApiError(res.status, err?.code ?? "error", err?.message ?? "Something went wrong. Please try again.", err?.details ?? {});
   }
   if (res.status === 204) return undefined as T;

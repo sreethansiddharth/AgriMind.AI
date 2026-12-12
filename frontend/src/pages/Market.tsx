@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellPlus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useKept } from "../lib/kept";
+import { SavedNote } from "../components/SavedNote";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, useAction } from "../components/ui";
 import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
@@ -99,6 +100,7 @@ export default function Market() {
     <>
       <PageHeader title="Market prices" subtitle="Daily wholesale (mandi) prices in India, per quintal (100 kg)."
         actions={<Button variant="secondary" onClick={check} busy={act.busy}><RefreshCw className="h-4 w-4" />Check for new prices</Button>} />
+      <SavedNote query={prices.data ? prices : filters} />
       <ErrorNotice error={act.error || filters.error} />
       {sync && (sync.status === "failed" || !sync.own_key) && (
         <div className="mb-4 space-y-2">

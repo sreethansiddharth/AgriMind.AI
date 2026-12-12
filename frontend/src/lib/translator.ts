@@ -4,6 +4,7 @@
 // Never sent: anything inside translate="no", the user's own names (see protect), emails and phone numbers.
 
 import { api } from "./api";
+import { isOnline } from "./offline/status";
 
 const ATTRS = ["placeholder", "title", "aria-label", "alt"];
 const SKIP = '[translate="no"], .notranslate, script, style, textarea, code, pre, noscript';
@@ -116,6 +117,8 @@ export function startTranslating(lang: string, onState: (s: { busy: boolean; mis
   async function send() {
     sendTimer = 0;
     if (stopped || sending) return;
+    // Translation needs the internet: offline, wait (without using up the three tries) and show the English text.
+    if (!isOnline()) { sendTimer = window.setTimeout(send, 5000); return; }
     const batch = [...new Set([...queue, ...later])].slice(0, BATCH);
     if (!batch.length) return;
     sending = true;
