@@ -20,6 +20,7 @@ from app.core.config import get_settings
 from app.core.database import get_db, utcnow
 from app.core.deps import AuthContext, get_auth, get_farm_for
 from app.core.errors import AppError, bad_request, not_found
+from app.core.idempotency import Idempotency, idempotency
 from app.core.ratelimit import limiter
 from app.models import (
     CropCatalog, CropCycle, FarmMember, Field, IrrigationRecommendation, IrrigationRecord, SoilTest, WeatherAlert,
@@ -415,7 +416,10 @@ class IrrigationRecordIn(BaseModel):
 
 
 @router.post("/irrigation/fields/{field_id}/records", status_code=201)
-def add_irrigation_record(field_id: uuid.UUID, body: IrrigationRecordIn, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
+def add_irrigation_record(field_id: uuid.UUID, body: IrrigationRecordIn, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db),
+                          idem: Idempotency = Depends(idempotency)):
+    if idem.cached:
+        return idem.cached
     field, farm, _ = get_field_for(db, ctx.user, field_id, "irrigation.manage")
     if body.irrigated_on > date.today():
         raise bad_request("The irrigation date cannot be in the future")
@@ -426,8 +430,13 @@ def add_irrigation_record(field_id: uuid.UUID, body: IrrigationRecordIn, ctx: Au
     amount = f" ({body.amount_mm:g} mm)" if body.amount_mm else (f" ({body.duration_minutes} min)" if body.duration_minutes else "")
     events.publish(db, "irrigation.recorded", {"farm_id": farm.id, "field_id": field.id, "actor_id": ctx.user.id,
                                                "title": f"Irrigated {field.name}{amount}", "ref_type": "irrigation_record", "ref_id": r.id})
-    db.commit()
-    return irrigation_record_out(r)
+    out = irrigation_record_out(r)
+    idem.remember(db, 201, out)
+    try:
+        db.commit()
+    except IntegrityError as e:
+        return idem.conflict(db, e)
+    return out
 
 
 def recent_irrigation(db, field_id, days: int = 14) -> list[dict]:
@@ -535,7 +544,9 @@ def list_soil_tests(field_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), d
 
 
 @router.post("/soil-tests", status_code=201)
-def add_soil_test(body: SoilIn, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
+def add_soil_test(body: SoilIn, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db), idem: Idempotency = Depends(idempotency)):
+    if idem.cached:
+        return idem.cached
     field, farm, _ = get_field_for(db, ctx.user, body.field_id, "soil.manage")
     if body.sample_date > date.today():
         raise bad_request("Sample date cannot be in the future")
@@ -550,8 +561,13 @@ def add_soil_test(body: SoilIn, ctx: AuthContext = Depends(get_auth), db: DbSess
     events.publish(db, "soil_test.added", {"farm_id": farm.id, "field_id": field.id, "actor_id": ctx.user.id,
                                            "title": f"Soil test added for {field.name} ({body.sample_date.isoformat()})",
                                            "ref_type": "soil_test", "ref_id": t.id})
-    db.commit()
-    return soil_out(t)
+    out = soil_out(t)
+    idem.remember(db, 201, out)
+    try:
+        db.commit()
+    except IntegrityError as e:
+        return idem.conflict(db, e)
+    return out
 
 
 # A plain function, not async: the Gemini call blocks and must not hold up other requests.

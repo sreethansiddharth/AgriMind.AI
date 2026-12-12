@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Request
 from pydantic import AfterValidator, BaseModel, Field as PField, field_validator
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from app.core import events
@@ -14,6 +15,7 @@ from app.core.audit import audit
 from app.core.database import get_db, utcnow
 from app.core.deps import AuthContext, accessible_farm_ids, get_auth, get_farm_for, require_verified
 from app.core.errors import AppError, bad_request, not_found
+from app.core.idempotency import Idempotency, idempotency
 from app.models import (
     CropCatalog, CropCycle, Farm, FarmEvent, FarmMember, Field, FinanceRecord, Organisation, OrganisationMember,
     Task, User, UserProfile,
@@ -658,7 +660,10 @@ def list_finance(farm_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: D
 
 
 @router.post("/farms/{farm_id}/finance", status_code=201)
-def add_finance(farm_id: uuid.UUID, body: FinanceIn, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
+def add_finance(farm_id: uuid.UUID, body: FinanceIn, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db),
+                idem: Idempotency = Depends(idempotency)):
+    if idem.cached:
+        return idem.cached
     farm, _ = get_farm_for(db, ctx.user, farm_id, "finance.manage")
     require_feature(db, ctx.user, "finance_records")
     allowed = EXPENSE_CATEGORIES if body.kind == "expense" else INCOME_CATEGORIES
@@ -674,5 +679,10 @@ def add_finance(farm_id: uuid.UUID, body: FinanceIn, ctx: AuthContext = Depends(
     events.publish(db, "finance.recorded", {"farm_id": farm.id, "field_id": body.field_id, "actor_id": ctx.user.id,
                                             "title": f"{body.kind.title()} recorded: {body.category.replace('_', ' ')} ₹{body.amount:,.2f}",
                                             "ref_type": "finance", "ref_id": r.id, "sensitive": True})
-    db.commit()
-    return {"id": r.id}
+    out = {"id": r.id}
+    idem.remember(db, 201, out)
+    try:
+        db.commit()
+    except IntegrityError as e:
+        return idem.conflict(db, e)
+    return out

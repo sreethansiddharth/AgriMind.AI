@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field as PField
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from app.ai import claude, gemini
@@ -23,6 +24,7 @@ from app.core.config import get_settings
 from app.core.database import get_db, utcnow
 from app.core.deps import AuthContext, accessible_farm_ids, farm_permissions, get_auth, get_farm_for, require_mfa_set_up, require_verified
 from app.core.errors import AppError, bad_request, not_found
+from app.core.idempotency import Idempotency, idempotency
 from app.models import (
     CaseAttachment, CaseMessage, CropCatalog, CropCycle, CropScan, DiseaseCase, ExpertAssessment, ExpertAssignment,
     ExpertProfile, Farm, Field, GuidanceEntry, KnowledgeSource, ModelFeedback, ModelVersion, UserProfile,
@@ -166,7 +168,10 @@ def case_summary(db, c: DiseaseCase) -> dict:
 
 
 @router.post("/disease-cases", status_code=201)
-def create_case(body: CaseIn, request: Request, ctx: AuthContext = Depends(require_verified), db: DbSession = Depends(get_db)):
+def create_case(body: CaseIn, request: Request, ctx: AuthContext = Depends(require_verified), db: DbSession = Depends(get_db),
+                idem: Idempotency = Depends(idempotency)):
+    if idem.cached:
+        return idem.cached
     farm, _ = get_farm_for(db, ctx.user, body.farm_id, "case.create")
     field = cycle = None
     if body.field_id:
@@ -198,8 +203,13 @@ def create_case(body: CaseIn, request: Request, ctx: AuthContext = Depends(requi
                                         "title": f"Crop health case {case.case_number} opened", "ref_type": "disease_case",
                                         "ref_id": case.id, "module": "crop_health"})
     audit(db, "case.created", actor=ctx.user, target_type="disease_case", target_id=case.id, request=request)
-    db.commit()
-    return case_summary(db, case)
+    out = case_summary(db, case)
+    idem.remember(db, 201, out)
+    try:
+        db.commit()
+    except IntegrityError as e:
+        return idem.conflict(db, e)
+    return out
 
 
 @router.get("/disease-cases")
@@ -217,7 +227,10 @@ def list_cases(status: str | None = None, farm_id: uuid.UUID | None = None, ctx:
 
 @router.post("/disease-cases/{case_id}/attachments", status_code=201)
 async def upload_attachments(case_id: uuid.UUID, files: list[UploadFile] = File(...), is_followup: bool = Form(False),
-                             ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
+                             ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db),
+                             idem: Idempotency = Depends(idempotency)):
+    if idem.cached:
+        return idem.cached
     case, access, perms = get_case_for(db, ctx, case_id)
     if access != "farm" or "case.create" not in perms:
         raise AppError(403, "forbidden", "Only farm members can add photos to this case")
@@ -235,8 +248,14 @@ async def upload_attachments(case_id: uuid.UUID, files: list[UploadFile] = File(
         a = CaseAttachment(case_id=case.id, uploaded_by=ctx.user.id, is_followup=is_followup, quality=quality, **meta)
         db.add(a)
         out.append(a)
-    db.commit()
-    return {"items": [attachment_out(a) for a in out]}
+    db.flush()
+    result = {"items": [attachment_out(a) for a in out]}
+    idem.remember(db, 201, result)
+    try:
+        db.commit()
+    except IntegrityError as e:
+        return idem.conflict(db, e)
+    return result
 
 
 @router.get("/case-attachments/{attachment_id}/content")
