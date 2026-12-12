@@ -89,3 +89,38 @@ export function purgeRows(doomed: (store: StoreName, key: string) => boolean): P
     }
   }).then(() => undefined);
 }
+
+/** Every value of one store whose key starts with `prefix` (one account's rows). */
+export function list<T = unknown>(store: StoreName, prefix: string): Promise<{ key: string; value: T }[]> {
+  const out: { key: string; value: T }[] = [];
+  return run([store], "readonly", (t) => {
+    const req = t.objectStore(store).openCursor(IDBKeyRange.bound(prefix, `${prefix}￿`));
+    req.onsuccess = () => {
+      const c = req.result;
+      if (!c) return;
+      out.push({ key: String(c.key), value: c.value as T });
+      c.continue();
+    };
+  }).then(() => out);
+}
+
+export const SKIP = Symbol("skip");
+
+/** Reads a row and writes back what `change` returns, in ONE transaction (nobody can write in between). A row that does not
+ *  exist is not created unless `create` is true: a late update must never bring back a row that was discarded or wiped.
+ *  Returns true when something was written. */
+export function modify<T>(store: StoreName, key: string, change: (old: T | undefined) => T | typeof SKIP, create = false): Promise<boolean> {
+  let wrote = false;
+  return run([store], "readwrite", (t) => {
+    const os = t.objectStore(store);
+    const req = os.get(key);
+    req.onsuccess = () => {
+      const old = req.result as T | undefined;
+      if (old === undefined && !create) return;
+      const next = change(old);
+      if (next === SKIP) return;
+      os.put(next, key);
+      wrote = true;
+    };
+  }).then(() => wrote);
+}

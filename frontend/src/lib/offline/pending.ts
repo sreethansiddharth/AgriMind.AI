@@ -1,9 +1,10 @@
-// How many entries are waiting on this phone to be sent. Task 4 (the queue) replaces this with the real count,
-// read from the "queue" store for the signed-in account. Until then nothing can be waiting.
+// How many entries are waiting on this phone to be sent: waiting, being sent, or rejected and not yet discarded, read from the
+// "queue" store for the signed-in account (see queue.ts).
 import { confirmToast } from "../toast";
+import { countPending } from "./queue";
 
 export async function pendingCount(): Promise<number> {
-  return 0;
+  return countPending();
 }
 
 /** Before signing out: when entries are still waiting, asks first. True means go ahead. Never throws. */

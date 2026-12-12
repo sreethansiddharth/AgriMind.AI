@@ -1,0 +1,486 @@
+// The waiting queue: entries made without signal are kept on this phone (IndexedDB "queue" store, rows "<userId>:<id>") and
+// sent when the signal returns.
+//  - Five kinds only (mark a task done, irrigation record, expense or income, soil test, new plant case with photos).
+//  - Every item has its own Idempotency-Key (a Plant Doctor case has one per step and per photo). The server answers a
+//    repeated key with the first result, so a resend after a lost answer never makes a second record.
+//  - Rows belong to one account: they are read, written and sent only for the account signed in on this tab, and they go the
+//    same way as saved reads when the person signs out or another account signs in (see persist.ts).
+//  - flush() sends oldest first, one at a time. Only one tab flushes at a time (Web Locks, else a lease in IndexedDB).
+//    Network error or 401: stop, items stay. 429, 5xx: item waits and is tried later. Other 4xx: the item is "rejected" with
+//    the server's own message and the next item is sent. A found "sending" item (the app was closed mid-send) goes back to waiting.
+//  - Triggers: the `online` event, app start / sign-in (onAccountChange), the service worker's Background Sync message,
+//    a retry timer and sendNow().
+import { useSyncExternalStore } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import { api, ApiError, errorMessage } from "../api";
+import { notify } from "../toast";
+import { activeAccount, onAccountChange, signOutPendingFast as signOutPending } from "./persist";
+import { isOnline, onBackOnline } from "./status";
+import * as store from "./store";
+
+export type QueueKind = "task_done" | "irrigation" | "finance" | "soil_test" | "plant_case";
+export type QueueStatus = "waiting" | "sending" | "rejected";
+export type PlantStep = "case" | "photos" | "analysis";
+export type QueuePhoto = { blob: Blob; name: string };
+
+/** What each kind needs. `body` is the JSON the normal form would send. */
+export type QueuePayload = {
+  task_done: { taskId: string };
+  irrigation: { fieldId: string; body: Record<string, unknown> };
+  finance: { farmId: string; body: Record<string, unknown> };
+  soil_test: { body: Record<string, unknown> };
+  plant_case: { body: Record<string, unknown>; photos: QueuePhoto[] };
+};
+
+export type QueueItem<K extends QueueKind = QueueKind> = {
+  id: string;
+  userId: string;
+  kind: K;
+  payload: QueuePayload[K];
+  label: string;                // what the person sees in the list ("Irrigation record, 12 Dec")
+  key: string;                  // Idempotency-Key (plant_case: the base of the step keys)
+  status: QueueStatus;
+  error?: string;               // the server's own words, when rejected
+  step?: PlantStep;             // plant_case: the step that runs next
+  caseId?: string;              // plant_case: known after step 1
+  uploaded?: number;            // plant_case: photos already stored on the server
+  analysisTried?: boolean;      // plant_case: the last step was sent at least once
+  attempts: number;
+  retryAt?: number;             // not before this time (429, 5xx)
+  createdAt: number;
+};
+
+/** A refusal with a plain message for the person. The form is kept by the caller. */
+export class QueueError extends Error {}
+
+export const MAX_PHOTOS = 6;
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const LOCK_NAME = "agrimind-queue-flush";
+const SYNC_TAG = "agrimind-queue";
+const LEASE_KEY = "queueLease";
+const LEASE_MS = 30_000;
+const RETRY_BASE_MS = 15_000;
+const RETRY_MAX_MS = 5 * 60_000;
+const ROOM_MARGIN = 2 * 1024 * 1024;
+const KINDS: readonly string[] = ["task_done", "irrigation", "finance", "soil_test", "plant_case"];
+
+const rowKey = (userId: string, id: string) => `${userId}:${id}`;
+
+function randomId(): string {
+  try { return crypto.randomUUID().replace(/-/g, ""); } catch { /* old browser */ }
+  return Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join("");
+}
+
+/** The keys a plant case uses (also for a first try made while online, so a retry from the queue is the same request). */
+export const plantKeys = (key: string) => ({
+  create: `${key}-c`,
+  photo: (i: number) => `${key}-p${i}`,
+  analysis: `${key}-a`,
+});
+
+// ---------------------------------------------------------------- memory copy for the screens
+
+type View = { items: QueueItem[]; count: number; sendNow: () => Promise<void>; discard: (id: string) => Promise<void> };
+let items: QueueItem[] = [];
+let view: View = makeView();
+const listeners = new Set<() => void>();
+let qc: QueryClient | null = null;
+let channel: BroadcastChannel | null = null;
+let loadSeq = 0;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let retryDue = 0;
+
+function makeView(): View {
+  return { items, count: items.length, sendNow, discard };
+}
+
+function setItems(next: QueueItem[]) {
+  items = next;
+  view = makeView();
+  listeners.forEach((l) => l());
+}
+
+function sameItems(a: QueueItem[], b: QueueItem[]) {
+  return a.length === b.length && a.every((x, i) => x.id === b[i].id && x.status === b[i].status && x.error === b[i].error
+    && x.step === b[i].step && x.uploaded === b[i].uploaded && x.retryAt === b[i].retryAt && x.attempts === b[i].attempts);
+}
+
+function valid(v: unknown, user: string): v is QueueItem {
+  const i = v as QueueItem | null;
+  return !!i && typeof i === "object" && i.userId === user && typeof i.id === "string" && KINDS.includes(i.kind)
+    && typeof i.key === "string" && typeof i.createdAt === "number"
+    && (i.status === "waiting" || i.status === "sending" || i.status === "rejected");
+}
+
+async function readItems(user: string): Promise<QueueItem[]> {
+  const rows = await store.list<QueueItem>("queue", `${user}:`);
+  return rows.map((r) => r.value).filter((v): v is QueueItem => valid(v, user))
+    .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+}
+
+/** Reads the signed-in account's rows again. Never throws. */
+async function reload(): Promise<void> {
+  const mine = ++loadSeq;
+  const user = activeAccount();
+  if (!user) { if (items.length) setItems([]); return; }
+  try {
+    const next = await readItems(user);
+    if (mine !== loadSeq || activeAccount() !== user) return;   // the account changed while reading
+    if (!sameItems(items, next)) setItems(next);
+  } catch {
+    // IndexedDB blocked: keep what is shown
+  }
+}
+
+function changed() {
+  void reload();
+  try { channel?.postMessage({ type: "changed" }); } catch { /* the other tabs look again when they come to the front */ }
+}
+
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+const snapshot = () => view;
+
+/** Waiting entries of this phone for the signed-in account: { items, count, sendNow, discard(id) }. */
+export function useQueue(): View {
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+/** Entries not sent yet (waiting, being sent, or rejected) of the signed-in account, read from IndexedDB. Throws when it cannot be read. */
+export async function countPending(): Promise<number> {
+  const user = activeAccount();
+  if (!user) return 0;
+  return (await readItems(user)).length;   // every stored row is still unsent
+}
+
+// ---------------------------------------------------------------- adding
+
+function roomFor(bytes: number): Promise<void> {
+  return (async () => {
+    let est: StorageEstimate | undefined;
+    try { est = await navigator.storage?.estimate?.(); } catch { est = undefined; }
+    if (est?.quota != null && est.usage != null && est.quota - est.usage < bytes * 1.25 + ROOM_MARGIN) {
+      throw new QueueError("There is not enough space on this phone to keep these photos. Free some space or remove a photo, then try again.");
+    }
+  })();
+}
+
+function checkPhotos(photos: unknown): QueuePhoto[] {
+  const list = Array.isArray(photos) ? (photos as QueuePhoto[]) : [];
+  if (list.length === 0) throw new QueueError("Add at least one photo of the plant.");
+  if (list.length > MAX_PHOTOS) throw new QueueError(`You can keep at most ${MAX_PHOTOS} photos in a waiting plant check.`);
+  for (const p of list) {
+    if (!(p?.blob instanceof Blob)) throw new QueueError("One of the photos could not be read. Choose it again.");
+    if (p.blob.size > MAX_PHOTO_BYTES) throw new QueueError(`"${p.name || "A photo"}" is larger than 10 MB. Choose a smaller photo.`);
+  }
+  return list;
+}
+
+/** Keeps an entry on the phone until it can be sent. Throws QueueError (plain message) when it cannot be kept: nothing is stored then. */
+export async function enqueue<K extends QueueKind>(kind: K, payload: QueuePayload[K], label: string, opts: { key?: string } = {}): Promise<QueueItem<K>> {
+  const user = activeAccount();
+  if (!user) throw new QueueError("Sign in to keep entries on this phone.");
+  if (!KINDS.includes(kind)) throw new QueueError("This kind of entry cannot wait for a signal.");
+  if (kind === "plant_case") {
+    const photos = checkPhotos((payload as QueuePayload["plant_case"]).photos);
+    await roomFor(photos.reduce((n, p) => n + p.blob.size, 0));
+  }
+  const item: QueueItem<K> = {
+    id: randomId(), userId: user, kind, payload, label, key: opts.key ?? randomId(), status: "waiting", attempts: 0, createdAt: Date.now(),
+    ...(kind === "plant_case" ? { step: "case" as PlantStep, uploaded: 0 } : {}),
+  };
+  const key = rowKey(user, item.id);
+  try {
+    // another tab may have signed somebody else in: nothing is written for an account that is no longer the one on the phone
+    if ((await store.get<string>("meta", "lastAccount")) !== user) throw new QueueError("Sign in again to keep entries on this phone.");
+    await store.put("queue", key, item);
+  } catch (e) {
+    if (e instanceof QueueError) throw e;
+    throw new QueueError("This phone could not keep the entry (storage is full or blocked). Your form is kept, so you can try again.");
+  }
+  if (activeAccount() !== user) {   // signed out while writing: the row must not stay behind
+    void store.del("queue", key).catch(() => undefined);
+    throw new QueueError("You were signed out, so the entry was not kept.");
+  }
+  changed();
+  askForBackgroundSync();
+  scheduleRetry(RETRY_BASE_MS);
+  return item;
+}
+
+/** Tries `send` now. Only "no connection" (status 0) queues; any answer from the server is returned, or thrown as before.
+ *  `send` gets the Idempotency-Key: use it as the request's key and a queued resend is the same request, never a second record. */
+export async function submitOrQueue<K extends QueueKind, T>(
+  kind: K, payload: QueuePayload[K], label: string, send: (key: string) => Promise<T>,
+): Promise<{ queued: false; result: T } | { queued: true; item: QueueItem<K> }> {
+  const key = randomId();
+  try {
+    return { queued: false, result: await send(key) };
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 0) return { queued: true, item: await enqueue(kind, payload, label, { key }) };
+    throw e;
+  }
+}
+
+/** Removes a waiting or rejected entry (and its photos) for good. */
+export async function discard(id: string): Promise<void> {
+  const user = activeAccount();
+  if (!user) return;
+  try { await store.del("queue", rowKey(user, id)); } catch { /* blocked: it stays listed */ }
+  changed();
+}
+
+// ---------------------------------------------------------------- one flush at a time, across tabs
+
+const me = randomId();
+
+async function withLease<T>(work: () => Promise<T>): Promise<T | undefined> {
+  const take = () => store.modify<{ owner: string; until: number }>("meta", LEASE_KEY,
+    (old) => (!old || old.until < Date.now() || old.owner === me ? { owner: me, until: Date.now() + LEASE_MS } : store.SKIP), true);
+  if (!(await take().catch(() => false))) return undefined;
+  const renew = setInterval(() => { void take().catch(() => undefined); }, LEASE_MS / 3);
+  try {
+    return await work();
+  } finally {
+    clearInterval(renew);
+    void store.modify<{ owner: string; until: number }>("meta", LEASE_KEY, (old) => (old?.owner === me ? { owner: me, until: 0 } : store.SKIP)).catch(() => undefined);
+  }
+}
+
+type Locked<T> = { ran: true; value: T } | { ran: false };
+
+async function exclusively<T>(work: () => Promise<T>): Promise<Locked<T>> {
+  try {
+    const locks = (navigator as Navigator & { locks?: LockManager }).locks;
+    if (locks?.request) {
+      return await locks.request(LOCK_NAME, { ifAvailable: true }, async (lock) => (lock ? { ran: true as const, value: await work() } : { ran: false as const }));
+    }
+  } catch { /* fall back to the lease */ }
+  const out = await withLease(async () => ({ ran: true as const, value: await work() }));
+  return out ?? { ran: false };
+}
+
+// ---------------------------------------------------------------- sending
+
+type Outcome = "done" | "rejected" | "retry" | "network" | "auth" | "gone";
+
+class Gone extends Error {}
+
+/** Changes a stored row; false when the row is gone (discarded, or wiped by a sign-out): then nothing is written. */
+async function patch(item: QueueItem, change: Partial<QueueItem>): Promise<void> {
+  const ok = await store.modify<QueueItem>("queue", rowKey(item.userId, item.id), (old) => (old ? { ...old, ...change } : store.SKIP));
+  if (!ok) throw new Gone();
+  Object.assign(item, change);
+}
+
+const retryDelay = (attempts: number) => Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.max(0, attempts - 1));
+
+function isRetryLater(e: ApiError): boolean {
+  return e.status === 429 || e.status === 408 || e.status === 425 || e.status >= 500 || (e.status === 403 && e.code === "csrf_failed");
+}
+
+async function runItem(item: QueueItem): Promise<void> {
+  const common = { toast: false as const };
+  switch (item.kind) {
+    case "task_done": {
+      const p = item.payload as QueuePayload["task_done"];
+      await api(`/tasks/${encodeURIComponent(p.taskId)}`, { method: "PATCH", body: { status: "done" }, idempotencyKey: item.key, ...common });
+      return;
+    }
+    case "irrigation": {
+      const p = item.payload as QueuePayload["irrigation"];
+      await api(`/irrigation/fields/${encodeURIComponent(p.fieldId)}/records`, { body: p.body, idempotencyKey: item.key, ...common });
+      return;
+    }
+    case "finance": {
+      const p = item.payload as QueuePayload["finance"];
+      await api(`/farms/${encodeURIComponent(p.farmId)}/finance`, { body: p.body, idempotencyKey: item.key, ...common });
+      return;
+    }
+    case "soil_test": {
+      const p = item.payload as QueuePayload["soil_test"];
+      await api("/soil-tests", { body: p.body, idempotencyKey: item.key, ...common });
+      return;
+    }
+    case "plant_case": {
+      const p = item.payload as QueuePayload["plant_case"];
+      const keys = plantKeys(item.key);
+      if ((item.step ?? "case") === "case") {
+        const made = await api<{ id: string }>("/disease-cases", { body: p.body, idempotencyKey: keys.create, ...common });
+        await patch(item, { caseId: made.id, step: "photos", uploaded: 0 });   // the case exists now: never create it again
+      }
+      if (item.step === "photos") {
+        for (let i = item.uploaded ?? 0; i < p.photos.length; i++) {   // same order as taken, each with its own key
+          const form = new FormData();
+          form.append("files", p.photos[i].blob, p.photos[i].name || `photo-${i + 1}.jpg`);
+          form.append("is_followup", "false");
+          await api(`/disease-cases/${item.caseId}/attachments`, { form, idempotencyKey: keys.photo(i), ...common });
+          await patch(item, { uploaded: i + 1 });
+        }
+        await patch(item, { step: "analysis" });
+      }
+      if (item.step === "analysis") {
+        const tried = item.analysisTried === true;
+        await patch(item, { analysisTried: true });
+        try {
+          await api("/crop-scans", { body: { case_id: item.caseId }, idempotencyKey: keys.analysis, ...common });
+        } catch (e) {
+          // the first try may have reached the server and lost its answer: the analysis then already runs (or ran)
+          if (!(tried && e instanceof ApiError && (e.code === "scan_in_progress" || e.code === "no_new_photos"))) throw e;
+        }
+      }
+      return;
+    }
+  }
+}
+
+/** Sends one item and records the result. Never throws. */
+async function sendItem(item: QueueItem): Promise<Outcome> {
+  try {
+    await patch(item, { status: "sending", error: undefined });
+  } catch {
+    return "gone";
+  }
+  try {
+    await runItem(item);
+  } catch (e) {
+    try {
+      if (e instanceof Gone) return "gone";
+      if (!(e instanceof ApiError)) {
+        await patch(item, { status: "waiting", attempts: item.attempts + 1, retryAt: Date.now() + retryDelay(item.attempts + 1) });
+        return "retry";
+      }
+      if (e.status === 0) { await patch(item, { status: "waiting" }); return "network"; }
+      if (e.status === 401) { await patch(item, { status: "waiting" }); return "auth"; }
+      if (isRetryLater(e)) {
+        await patch(item, { status: "waiting", attempts: item.attempts + 1, retryAt: Date.now() + retryDelay(item.attempts + 1) });
+        return "retry";
+      }
+      await patch(item, { status: "rejected", error: errorMessage(e) });
+      return "rejected";
+    } catch {
+      return "gone";   // the row was removed meanwhile, or storage failed: the next start puts it right
+    }
+  }
+  try { await store.del("queue", rowKey(item.userId, item.id)); } catch { /* it is sent: a leftover row is resent with the same keys, which is harmless */ }
+  return "done";
+}
+
+let flushing: Promise<void> | null = null;
+
+/** Sends what is waiting, oldest first. Several calls at once share one run. Never throws. */
+export function flush(): Promise<void> {
+  if (!flushing) flushing = runFlush().catch(() => undefined).finally(() => { flushing = null; });
+  return flushing;
+}
+
+async function runFlush(): Promise<void> {
+  const user = activeAccount();
+  if (!user || signOutPending()) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  const turn = await exclusively(() => sendAll(user));
+  if (!turn.ran) scheduleRetry(10_000);   // another tab is sending: look again soon in case it ended before our items were added
+}
+
+async function sendAll(user: string): Promise<void> {
+  let sent = 0;
+  const rejected: QueueItem[] = [];
+  let stoppedBy: Outcome | null = null;
+  try {
+    // we hold the turn, so nobody else is sending: a "sending" row is the leftover of a closed app
+    for (const row of await readItems(user)) if (row.status === "sending") await store.modify<QueueItem>("queue", rowKey(user, row.id), (o) => (o ? { ...o, status: "waiting" } : store.SKIP)).catch(() => false);
+    for (;;) {
+      if (activeAccount() !== user || (navigator.onLine === false) || signOutPending()) break;
+      const now = Date.now();
+      const next = (await readItems(user)).find((i) => i.status === "waiting" && (i.retryAt ?? 0) <= now);
+      if (!next) break;
+      const out = await sendItem(next);
+      changed();
+      if (out === "done") sent++;
+      else if (out === "rejected") rejected.push(next);
+      else if (out === "network" || out === "auth") { stoppedBy = out; break; }
+      else if (out === "gone") { if (activeAccount() !== user) break; }
+    }
+  } catch {
+    // storage failed: items stay where they are
+  }
+  changed();
+  if (activeAccount() === user) {
+    if (sent > 0) {
+      notify({ tone: "success", key: "queue-sent", title: `${sent} waiting ${sent === 1 ? "change was" : "changes were"} sent` });
+      try { void qc?.invalidateQueries(); } catch { /* nothing to refresh */ }
+    }
+    if (rejected.length > 0) {
+      const first = rejected[0];
+      notify({ tone: "warning", key: "queue-rejected", duration: 10000,
+        title: rejected.length === 1 ? "A waiting change was not accepted" : `${rejected.length} waiting changes were not accepted`,
+        description: `${first.label}: ${first.error ?? "The server did not accept it."}` });
+    }
+    // anything still waiting is tried again later
+    try {
+      const waiting = (await readItems(user)).filter((i) => i.status === "waiting");
+      if (waiting.length) {
+        const due = Math.min(...waiting.map((i) => i.retryAt ?? Date.now() + (stoppedBy === "network" ? 30_000 : stoppedBy === "auth" ? 60_000 : 0)));
+        if (stoppedBy !== "auth" || due > Date.now()) scheduleRetry(Math.max(2_000, due - Date.now()));
+      }
+    } catch { /* the next trigger will do */ }
+  }
+}
+
+function scheduleRetry(ms: number) {
+  const at = Date.now() + ms;
+  if (retryTimer && retryDue <= at) return;   // an earlier try is already planned
+  if (retryTimer) clearTimeout(retryTimer);
+  retryDue = at;
+  retryTimer = setTimeout(() => { retryTimer = undefined; retryDue = 0; void flush(); }, ms);
+}
+
+/** "Send now": tries every waiting item at once (also those that were told to wait), and says so when there is still no signal. */
+export async function sendNow(): Promise<void> {
+  const user = activeAccount();
+  if (!user) return;
+  if (navigator.onLine === false) {
+    notify({ tone: "info", key: "queue-nosignal", title: "No signal yet", description: "Your changes are kept on this phone and will be sent when the signal returns." });
+    return;
+  }
+  try {
+    for (const row of await readItems(user)) {
+      if (row.status === "waiting" && row.retryAt) await store.modify<QueueItem>("queue", rowKey(user, row.id), (o) => (o ? { ...o, retryAt: undefined } : store.SKIP)).catch(() => false);
+    }
+  } catch { /* blocked: flush still tries */ }
+  await flush();
+  if (!isOnline()) notify({ tone: "info", key: "queue-nosignal", title: "Could not reach the server", description: "Your changes are kept and will be sent when the signal returns." });
+}
+
+// ---------------------------------------------------------------- Background Sync and start-up
+
+function askForBackgroundSync() {
+  try {
+    if (!("serviceWorker" in navigator)) return;
+    void navigator.serviceWorker.getRegistration().then((reg) => {
+      const sync = (reg as (ServiceWorkerRegistration & { sync?: { register(tag: string): Promise<void> } }) | undefined)?.sync;
+      return sync?.register(SYNC_TAG);
+    }).catch(() => undefined);
+  } catch { /* not supported: the other triggers are enough */ }
+}
+
+/** Call once from main.tsx. */
+export function startQueue(client: QueryClient): void {
+  qc = client;
+  // start and sign-in (and every change of account): show this account's rows, and send them
+  onAccountChange(() => {
+    void reload().then(() => { if (activeAccount()) { void flush(); askForBackgroundSync(); } });
+  });
+  window.addEventListener("online", () => { void flush(); });
+  onBackOnline(() => { void flush(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void reload(); });
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel("agrimind-queue");
+      channel.onmessage = (e) => { if (e.data?.type === "changed") void reload(); };
+    }
+  } catch { channel = null; }
+  try {
+    // Background Sync wakes the service worker, which asks an open window to send
+    navigator.serviceWorker?.addEventListener("message", (e: MessageEvent) => { if (e.data?.type === "flush-queue") void flush(); });
+  } catch { /* no service worker */ }
+}

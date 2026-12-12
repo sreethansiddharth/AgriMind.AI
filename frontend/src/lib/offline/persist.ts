@@ -43,6 +43,14 @@ let chain: Promise<void> = Promise.resolve();
 let warned = false;
 let channel: BroadcastChannel | null = null;
 
+// The waiting queue (queue.ts) follows who is signed in: it is told each time that changes.
+const accountListeners = new Set<() => void>();
+function announce() { accountListeners.forEach((fn) => { try { fn(); } catch { /* one listener must not stop the others */ } }); }
+export function onAccountChange(fn: () => void): () => void { accountListeners.add(fn); return () => { accountListeners.delete(fn); }; }
+
+/** The account that is signed in on this tab right now (null when signed out, the session ended or another tab changed it). */
+export function activeAccount(): string | null { return !suspended && !ended ? current : null; }
+
 const rowKey = (userId: string) => `${userId}:reads`;
 const isFresh = (row?: Saved | null): row is Saved => !!row && typeof row.savedAt === "number" && Date.now() - row.savedAt < RETAIN_MS;
 
@@ -198,6 +206,7 @@ export async function accountSignedIn(me: { id: string }): Promise<void> {
   suspended = false;
   if (before !== me.id) tell({ type: "signed-in", userId: me.id });
   schedule();
+  announce();
 }
 
 /** Offline: the copy of /auth/me saved for the last signed-in account (not older than 7 days), or null. Never throws. */
@@ -225,6 +234,7 @@ function stopSaving() {
   epoch++;
   if (timer) clearTimeout(timer);
   timer = undefined;
+  announce();
 }
 
 /** The server said the session is gone (401, refresh refused). Saved reads of everybody are removed at once; the waiting entries

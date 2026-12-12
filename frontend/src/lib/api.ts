@@ -62,6 +62,8 @@ type Options = {
   query?: Record<string, string | number | boolean | undefined | null>;
   /** Toast override for this call: false = no toasts, or a custom success message. */
   toast?: false | { title: string; description?: string };
+  /** Sent as the Idempotency-Key header: the server answers a repeated key with the first result instead of doing the work again. */
+  idempotencyKey?: string;
 };
 
 export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
@@ -104,6 +106,7 @@ async function request<T = any>(path: string, opts: Options = {}, retry = true):
   if (gate && !path.startsWith("/auth/logout")) await gate();
   const method = opts.method ?? (opts.body !== undefined || opts.form ? "POST" : "GET");
   const headers: Record<string, string> = { ...opts.headers };
+  if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
   if (method !== "GET") {
     const token = csrfToken();
     if (token) headers["X-CSRF-Token"] = token;

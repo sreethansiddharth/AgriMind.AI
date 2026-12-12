@@ -9,6 +9,7 @@ import { ApiError } from "./lib/api";
 import { I18nProvider } from "./lib/i18n";
 import { primeAppShell } from "./lib/appShell";
 import { startOfflineSaving } from "./lib/offline/persist";
+import { startQueue } from "./lib/offline/queue";
 import { isOnline } from "./lib/offline/status";
 import { registerAppWorker } from "./lib/push";
 
@@ -31,6 +32,7 @@ const queryClient = new QueryClient({
   },
 });
 startOfflineSaving(queryClient);
+startQueue(queryClient);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

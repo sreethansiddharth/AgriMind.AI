@@ -369,3 +369,27 @@ self.addEventListener("message", (event) => {
     })(),
   );
 });
+
+// ---- Waiting entries (Background Sync) ----
+// The page asks for a sync called "agrimind-queue" when entries are waiting. When the signal returns the browser wakes this
+// worker, which only tells the open AgriMind windows to send them (the page holds the saved entries and the sign-in).
+// With no window open there is nothing to do: the app sends them the next time it starts.
+self.addEventListener("sync", (event) => {
+  if (event.tag !== "agrimind-queue") return;
+  event.waitUntil(
+    (async () => {
+      try {
+        const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        for (const client of list) {
+          try {
+            if (new URL(client.url).origin === self.location.origin) client.postMessage({ type: "flush-queue" });
+          } catch (e) {
+            // skip this window
+          }
+        }
+      } catch (e) {
+        // nothing to tell
+      }
+    })(),
+  );
+});
