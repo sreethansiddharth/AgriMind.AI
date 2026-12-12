@@ -53,6 +53,16 @@ export async function registerServiceWorker(): Promise<void> {
   }
 }
 
+// The app-shell worker is the same file; it is registered whether or not push works on this device.
+export async function registerAppWorker(): Promise<void> {
+  try {
+    if (typeof window === "undefined" || !window.isSecureContext || !("serviceWorker" in navigator)) return;
+    await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  } catch {
+    // never block the app
+  }
+}
+
 function base64UrlToBytes(value: string): Uint8Array {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
   const raw = atob(padded);

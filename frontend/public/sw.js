@@ -63,45 +63,121 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // ---- App shell (offline start) ----
-// Bump APP_SHELL_VERSION whenever this file's caching rules change. A new version has a new cache name and the
-// activate step deletes every older AgriMind cache, so hashed files of older builds are kept only until the
-// next activation. index.html is always fetched from the network first (3 s), so a new build is picked up on
-// the next load and its new hashed files are fetched and cached then; an old index.html is used only offline.
-const APP_SHELL_VERSION = "1";
+// Bump APP_SHELL_VERSION whenever this file's caching rules change: a new version has a new cache name and
+// activate deletes every older AgriMind cache.
+// Rules:
+//  * The shell (cached "/index.html" and "/") is stored only when EVERY /assets/ file it references is already
+//    cached, so an offline start never finds a page whose scripts are missing. If anything fails, the previously
+//    stored shell (and its files) stay as they were.
+//  * The set of /assets/ files the stored shell references is remembered in the cache (SET_KEY). When a new
+//    index.html references a different set (a new deploy), cached /assets/ entries that the new index.html does
+//    not reference are deleted (lazy chunks are fetched again when used online). Old hashed files therefore
+//    live only until the next deploy's shell is stored.
+//  * index.html is always network first (3 s), so a new build is used on the next online load.
+//  * Only 200 responses that are not HTML are cached for /assets/; the shell must be a non-redirected 200 HTML
+//    page containing id="root" and at least one /assets/ reference (the Vite dev server's page has none, so it
+//    is never cached). Nothing under /api/ (so nothing under /api/v1/auth) and nothing but GET is touched.
+const APP_SHELL_VERSION = "2";
 const CACHE_PREFIX = "agrimind-shell-";
 const CACHE_NAME = CACHE_PREFIX + APP_SHELL_VERSION;
 const NAVIGATION_TIMEOUT_MS = 3000;
-const SHELL_URLS = ["/", "/index.html", "/icon.svg"];
+const INDEX_KEY = "/index.html";
+const ROOT_KEY = "/";
+const ICON_KEY = "/icon.svg";
+const SET_KEY = "/__shell-assets.json";
+const MATCH = { ignoreVary: true }; // the page's request (Origin header) differs from ours; Vite sends Vary: Origin
 
-function isCacheable(res) {
-  return !!res && (res.status === 200 || res.type === "opaque");
-}
-
-function isShellUrl(path) {
-  return path.indexOf("/assets/") === 0 || SHELL_URLS.indexOf(path) !== -1;
-}
-
-// Never cache or touch the API, and never anything under the auth routes.
 function isApiPath(path) {
   return path === "/api" || path.indexOf("/api/") === 0;
 }
 
+function contentType(res) {
+  return (res.headers.get("content-type") || "").toLowerCase();
+}
+
+function okAsset(res) {
+  return !!res && res.status === 200 && contentType(res).indexOf("text/html") === -1;
+}
+
+function assetRefs(html) {
+  const out = [];
+  const re = /(?:src|href)\s*=\s*["'](\/assets\/[^"'#?\s]+)["']/g;
+  let m;
+  while ((m = re.exec(html))) if (out.indexOf(m[1]) === -1) out.push(m[1]);
+  return out.sort();
+}
+
+function okShell(res, html) {
+  return (
+    !!res &&
+    res.status === 200 &&
+    !res.redirected &&
+    contentType(res).indexOf("text/html") !== -1 &&
+    html.indexOf('id="root"') !== -1 &&
+    assetRefs(html).length > 0
+  );
+}
+
+async function cacheAsset(cache, path) {
+  if (await cache.match(path, MATCH)) return true;
+  try {
+    const res = await fetch(path);
+    if (!okAsset(res)) return false;
+    await cache.put(path, res);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// Stores the shell only when it is complete; returns true when stored (or already identical).
+async function storeShell(cache, res, html) {
+  if (!okShell(res, html)) return false;
+  const refs = assetRefs(html);
+  const results = await Promise.all(refs.map((r) => cacheAsset(cache, r)));
+  if (results.indexOf(false) !== -1) return false; // incomplete: keep the old shell
+  let previous = null;
+  try {
+    const stored = await cache.match(SET_KEY);
+    previous = stored ? await stored.json() : null;
+  } catch (e) {
+    previous = null;
+  }
+  if (!previous || previous.join("\n") !== refs.join("\n")) {
+    for (const req of await cache.keys()) {
+      const path = new URL(req.url).pathname;
+      if (path.indexOf("/assets/") === 0 && refs.indexOf(path) === -1) await cache.delete(req);
+    }
+  }
+  const headers = { "content-type": "text/html; charset=utf-8" };
+  await cache.put(INDEX_KEY, new Response(html, { status: 200, headers }));
+  await cache.put(ROOT_KEY, new Response(html, { status: 200, headers }));
+  await cache.put(SET_KEY, new Response(JSON.stringify(refs), { headers: { "content-type": "application/json" } }));
+  return true;
+}
+
+async function refreshShell(cache) {
+  try {
+    const res = await fetch(INDEX_KEY, { cache: "reload" });
+    const html = res.status === 200 ? await res.text() : "";
+    return await storeShell(cache, res, html);
+  } catch (e) {
+    return false;
+  }
+}
+
 self.addEventListener("install", (event) => {
-  // Cache what can be cached; one failing file must not stop the install.
   event.waitUntil(
     (async () => {
       try {
         const cache = await caches.open(CACHE_NAME);
-        await Promise.all(
-          SHELL_URLS.map(async (url) => {
-            try {
-              const res = await fetch(url, { cache: "reload" });
-              if (isCacheable(res)) await cache.put(url, res);
-            } catch (e) {
-              // offline or missing: skip this file
-            }
-          }),
-        );
+        await refreshShell(cache);
+        try {
+          const res = await fetch(ICON_KEY, { cache: "reload" });
+          if (okAsset(res)) await cache.put(ICON_KEY, res);
+        } catch (e) {
+          // skip the icon
+        }
       } catch (e) {
         // cache storage unavailable: the app still works online
       }
@@ -124,51 +200,73 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-async function navigationResponse(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const network = fetch(request).then(async (res) => {
-    const type = res.headers.get("content-type") || "";
-    if (res.status === 200 && type.indexOf("text/html") !== -1) {
-      try {
-        await cache.put("/index.html", res.clone());
-      } catch (e) {
-        // storage full: still show the page
-      }
-    }
-    return res;
-  });
-  network.catch(() => {});
+async function cachedShell() {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    return (await cache.match(INDEX_KEY, MATCH)) || (await cache.match(ROOT_KEY, MATCH)) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// track(promise) registers background work that must finish before the worker may stop.
+async function navigationResponse(request, track) {
+  const network = fetch(request);
+  track(
+    network
+      .then(async (res) => {
+        if (res.status !== 200) return;
+        const copy = res.clone();
+        const html = await copy.text();
+        if (!okShell(res, html)) return;
+        const cache = await caches.open(CACHE_NAME);
+        await storeShell(cache, res, html);
+      })
+      .catch(() => {}),
+  );
   let timer;
   const timeout = new Promise((resolve) => {
     timer = setTimeout(() => resolve(null), NAVIGATION_TIMEOUT_MS);
   });
   try {
     const first = await Promise.race([network, timeout]);
-    if (first) return first;
+    if (first && first.ok) return first;
+    const shell = await cachedShell();
+    if (shell) return shell; // slow, failing (5xx) or non-ok answer: use the saved shell
+    return first || network; // nothing saved: wait for the network or fail normally
   } catch (e) {
-    // network failed: fall through to the cached page
+    const shell = await cachedShell();
+    if (shell) return shell;
+    throw e;
   } finally {
     clearTimeout(timer);
   }
-  const cached = (await cache.match("/index.html", { ignoreVary: true })) || (await cache.match("/", { ignoreVary: true }));
-  if (cached) return cached;
-  return network; // nothing cached: keep waiting for the network (or fail normally)
 }
 
-async function assetResponse(request) {
+async function assetResponse(request, track) {
   const cache = await caches.open(CACHE_NAME);
-  // ignoreVary: the page's request (CORS mode, Origin header) differs from the one the page-sent list used.
-  const hit = await cache.match(request, { ignoreVary: true });
+  const hit = await cache.match(request, MATCH);
   if (hit) return hit;
   const res = await fetch(request);
-  if (isCacheable(res)) {
-    try {
-      await cache.put(request, res.clone());
-    } catch (e) {
-      // storage full
-    }
+  if (okAsset(res)) {
+    const copy = res.clone();
+    track(cache.put(request, copy).catch(() => {})); // storage full: the page still gets the file
   }
   return res;
+}
+
+// Keeps the worker alive until the background work started during a response has finished.
+function respondTracked(event, make) {
+  const pending = [];
+  let release;
+  event.waitUntil(new Promise((resolve) => (release = resolve)));
+  const response = make((p) => pending.push(p));
+  event.respondWith(response);
+  response
+    .catch(() => {})
+    .then(() => Promise.all(pending))
+    .catch(() => {})
+    .then(() => release());
 }
 
 self.addEventListener("fetch", (event) => {
@@ -183,9 +281,9 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (isApiPath(url.pathname)) return;
   if (request.mode === "navigate") {
-    event.respondWith(navigationResponse(request));
+    respondTracked(event, (track) => navigationResponse(request, track));
   } else if (url.pathname.indexOf("/assets/") === 0 && !request.headers.has("range")) {
-    event.respondWith(assetResponse(request));
+    respondTracked(event, (track) => assetResponse(request, track));
   }
 });
 
@@ -198,27 +296,26 @@ self.addEventListener("message", (event) => {
     (async () => {
       try {
         const cache = await caches.open(CACHE_NAME);
-        const wanted = [];
+        const assets = [];
         for (const raw of data.urls.slice(0, 200)) {
           if (typeof raw !== "string") continue;
           try {
             const u = new URL(raw, self.location.origin);
-            if (u.origin === self.location.origin && isShellUrl(u.pathname)) wanted.push(u.pathname);
+            if (u.origin === self.location.origin && u.pathname.indexOf("/assets/") === 0) assets.push(u.pathname);
           } catch (e) {
             // skip
           }
         }
-        await Promise.all(
-          wanted.map(async (path) => {
-            try {
-              if (path.indexOf("/assets/") === 0 && (await cache.match(path, { ignoreVary: true }))) return;
-              const res = await fetch(path);
-              if (isCacheable(res)) await cache.put(path, res);
-            } catch (e) {
-              // skip this file
-            }
-          }),
-        );
+        await Promise.all(assets.map((path) => cacheAsset(cache, path)));
+        await refreshShell(cache);
+        if (!(await cache.match(ICON_KEY, MATCH))) {
+          try {
+            const res = await fetch(ICON_KEY);
+            if (okAsset(res)) await cache.put(ICON_KEY, res);
+          } catch (e) {
+            // skip
+          }
+        }
       } catch (e) {
         // ignore
       }
