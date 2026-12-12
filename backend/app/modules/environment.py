@@ -560,7 +560,9 @@ def read_soil_card(farm_id: uuid.UUID = Form(...), photo: UploadFile = File(...)
                    ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     """Read the values off a photographed soil health card. Nothing is stored; the farmer checks and saves them."""
     get_farm_for(db, ctx.user, farm_id, "soil.manage")
-    limiter.hit(f"soil_card:{ctx.user.id}", 10, 3600)
+    user_id = ctx.user.id
+    db.close()  # the Gemini call can take a minute: do not hold a database connection meanwhile, and do not use db after this
+    limiter.hit(f"soil_card:{user_id}", 10, 3600)
     raw = photo.file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
     out = io.BytesIO()
     storage.clean_image(raw, 2048).save(out, format="JPEG", quality=90)

@@ -129,3 +129,28 @@ def test_todays_date_is_accepted(monkeypatch):
     monkeypatch.setattr(environment, "read_card", lambda b: {**REPLY, "sample_date": today})
     api = make_user("card9@example.com")
     assert _read(api, create_farm(api)["id"]).json()["sample_date"] == today
+
+
+def test_database_session_is_closed_before_the_reader_runs(monkeypatch):
+    from sqlalchemy.orm import Session
+    api = make_user("card10@example.com")
+    farm = create_farm(api)
+    closed = []
+    original = Session.close
+    monkeypatch.setattr(Session, "close", lambda self: (closed.append(1), original(self))[1])
+    closes_when_read = []
+
+    def read(image_jpeg):
+        closes_when_read.append(len(closed))
+        return REPLY
+
+    monkeypatch.setattr(environment, "read_card", read)
+    assert _read(api, farm["id"]).status_code == 200
+    assert closes_when_read[0] >= 1  # the request's session was already closed when the reader ran
+
+
+def test_odd_lab_name_does_not_crash_the_response(monkeypatch):
+    monkeypatch.setattr(environment, "read_card", lambda b: {**REPLY, "lab_name": "\ud800x"})
+    api = make_user("card11@example.com")
+    r = _read(api, create_farm(api)["id"])
+    assert r.status_code == 200 and r.json()["lab_name"] is None
