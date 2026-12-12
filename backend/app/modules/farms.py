@@ -662,10 +662,10 @@ def list_finance(farm_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: D
 @router.post("/farms/{farm_id}/finance", status_code=201)
 def add_finance(farm_id: uuid.UUID, body: FinanceIn, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db),
                 idem: Idempotency = Depends(idempotency)):
-    if idem.cached:
-        return idem.cached
     farm, _ = get_farm_for(db, ctx.user, farm_id, "finance.manage")
     require_feature(db, ctx.user, "finance_records")
+    if idem.cached:
+        return idem.cached
     allowed = EXPENSE_CATEGORIES if body.kind == "expense" else INCOME_CATEGORIES
     if body.category not in allowed:
         raise bad_request("Unknown category", "invalid_category")

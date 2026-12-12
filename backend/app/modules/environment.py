@@ -418,9 +418,9 @@ class IrrigationRecordIn(BaseModel):
 @router.post("/irrigation/fields/{field_id}/records", status_code=201)
 def add_irrigation_record(field_id: uuid.UUID, body: IrrigationRecordIn, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db),
                           idem: Idempotency = Depends(idempotency)):
+    field, farm, _ = get_field_for(db, ctx.user, field_id, "irrigation.manage")
     if idem.cached:
         return idem.cached
-    field, farm, _ = get_field_for(db, ctx.user, field_id, "irrigation.manage")
     if body.irrigated_on > date.today():
         raise bad_request("The irrigation date cannot be in the future")
     r = IrrigationRecord(farm_id=farm.id, field_id=field.id, created_by=ctx.user.id,
@@ -545,9 +545,9 @@ def list_soil_tests(field_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), d
 
 @router.post("/soil-tests", status_code=201)
 def add_soil_test(body: SoilIn, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db), idem: Idempotency = Depends(idempotency)):
+    field, farm, _ = get_field_for(db, ctx.user, body.field_id, "soil.manage")
     if idem.cached:
         return idem.cached
-    field, farm, _ = get_field_for(db, ctx.user, body.field_id, "soil.manage")
     if body.sample_date > date.today():
         raise bad_request("Sample date cannot be in the future")
     if body.soil_texture and not world.valid_soil(body.soil_texture):

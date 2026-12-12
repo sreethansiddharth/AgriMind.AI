@@ -27,7 +27,8 @@ _last_purge = 0.0
 
 
 def _find(db: DbSession, user_id, key: str) -> IdempotentRequest | None:
-    return db.scalar(select(IdempotentRequest).where(IdempotentRequest.user_id == user_id, IdempotentRequest.key == key))
+    return db.scalar(select(IdempotentRequest).where(IdempotentRequest.user_id == user_id, IdempotentRequest.key == key,
+                                                     IdempotentRequest.created_at >= utcnow() - KEEP_FOR))
 
 
 def _purge_old(db: DbSession) -> None:
@@ -62,6 +63,8 @@ class Idempotency:
         if not self.key or not 200 <= status_code < 300:
             return
         _purge_old(db)
+        db.execute(delete(IdempotentRequest).where(IdempotentRequest.user_id == self.user_id, IdempotentRequest.key == self.key,
+                                                   IdempotentRequest.created_at < utcnow() - KEEP_FOR))  # expired, not yet purged
         db.add(IdempotentRequest(user_id=self.user_id, key=self.key, method=self.method, path=self.path, body_hash=self.body_hash,
                                  status_code=status_code, response=jsonable_encoder(response_body)))
 

@@ -1,11 +1,15 @@
+import os
+import uuid
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
 from app.core import database
 from app.core import idempotency as idem_mod
 from app.core.database import utcnow
-from app.models import (CaseAttachment, DiseaseCase, FinanceRecord, IdempotentRequest, IrrigationRecord, SoilTest)
+from app.models import (AuditLog, CaseAttachment, DiseaseCase, FarmEvent, FarmMember, FinanceRecord, IdempotentRequest, IrrigationRecord,
+                        SoilTest, User)
 from tests.conftest import create_farm, leaf_image, make_user
 
 YESTERDAY = (date.today() - timedelta(days=1)).isoformat()
@@ -138,6 +142,16 @@ def test_simultaneous_duplicate_creates_one_row(monkeypatch):
     url, body, _ = _finance(farm)
     first = api.post(url, json=body, headers=_hdr(_key()))
     assert first.status_code == 201
+    events_before = _count(FarmEvent)
+    _race(monkeypatch)
+    second = api.post(url, json=body, headers=_hdr(_key()))
+    assert second.status_code == 201, second.text
+    assert second.json() == first.json()
+    assert _count(FinanceRecord) == 1
+    assert _count(FarmEvent) == events_before  # the loser's timeline event rolled back too
+
+
+def _race(monkeypatch):
     real, calls = idem_mod._find, []
 
     def blind_once(db, user_id, key):
@@ -145,10 +159,97 @@ def test_simultaneous_duplicate_creates_one_row(monkeypatch):
         return None if len(calls) == 1 else real(db, user_id, key)
 
     monkeypatch.setattr(idem_mod, "_find", blind_once)
+
+
+def test_simultaneous_case_create_rolls_back_event_and_audit(monkeypatch):
+    api = make_user("farmer@example.com")
+    farm, field = _setup(api)
+    url, body, _ = _case(farm, field)
+    first = api.post(url, json=body, headers=_hdr(_key()))
+    events, audits = _count(FarmEvent), _count(AuditLog)
+    _race(monkeypatch)
     second = api.post(url, json=body, headers=_hdr(_key()))
-    assert second.status_code == 201, second.text
-    assert second.json() == first.json()
-    assert _count(FinanceRecord) == 1
+    assert second.status_code == 201 and second.json() == first.json()
+    assert (_count(DiseaseCase), _count(FarmEvent), _count(AuditLog)) == (1, events, audits)
+
+
+def _stored_files():
+    root = Path(os.environ["AGRIMIND_STORAGE_DIR"])
+    return sorted(str(p) for p in root.rglob("*") if p.is_file())
+
+
+def test_lost_upload_race_leaves_no_orphan_files(monkeypatch):
+    api = make_user("farmer@example.com")
+    farm, field = _setup(api)
+    case = api.post(_case(farm, field)[0], json=_case(farm, field)[1]).json()
+    url = f"/api/v1/disease-cases/{case['id']}/attachments"
+    files = lambda: [("files", ("leaf.jpg", leaf_image(), "image/jpeg"))]  # noqa: E731
+    first = api.post(url, files=files(), headers=_hdr(_key("up")))
+    kept = _stored_files()
+    _race(monkeypatch)
+    second = api.post(url, files=files(), headers=_hdr(_key("up")))
+    assert second.status_code == 201 and second.json() == first.json()
+    assert _stored_files() == kept
+    assert _count(CaseAttachment) == 1
+
+
+def test_failed_upload_after_writing_removes_its_files(monkeypatch):
+    api = make_user("farmer@example.com")
+    farm, field = _setup(api)
+    case = api.post(_case(farm, field)[0], json=_case(farm, field)[1]).json()
+    url = f"/api/v1/disease-cases/{case['id']}/attachments"
+    before = _stored_files()
+    r = api.post(url, files=[("files", ("a.jpg", leaf_image(), "image/jpeg")), ("files", ("b.jpg", b"x" * 500, "image/jpeg"))])
+    assert r.status_code >= 400
+    assert _stored_files() == before
+
+
+@pytest.mark.parametrize("make", JSON_ENDPOINTS)
+def test_retry_after_losing_access_gets_the_permission_error(make):
+    owner = make_user("owner@example.com")
+    farm, field = _setup(owner)
+    mgr = make_user("mgr@example.com")
+    db = database.SessionLocal()
+    uid = db.query(User).filter(User.email == "mgr@example.com").one().id
+    db.add(FarmMember(farm_id=uuid.UUID(farm["id"]), user_id=uid, role="manager"))
+    db.commit()
+    url, body, _ = make(farm, field) if make is not _finance else make(farm)
+    r1 = mgr.post(url, json=body, headers=_hdr(_key()))
+    assert r1.status_code == 201, r1.text
+    db.query(FarmMember).filter(FarmMember.user_id == uid).delete()
+    db.commit()
+    db.close()
+    r2 = mgr.post(url, json=body, headers=_hdr(_key()))
+    assert r2.status_code in (403, 404), r2.text
+
+
+def test_photo_limit_retry_returns_the_stored_result():
+    api = make_user("farmer@example.com")
+    farm, field = _setup(api)
+    case = api.post(_case(farm, field)[0], json=_case(farm, field)[1]).json()
+    url = f"/api/v1/disease-cases/{case['id']}/attachments"
+    batch = lambda n: [("files", (f"l{i}.jpg", leaf_image(), "image/jpeg")) for i in range(n)]  # noqa: E731
+    for _ in range(3):
+        assert api.post(url, files=batch(6)).status_code == 201
+    first = api.post(url, files=batch(2), headers=_hdr(_key("lim")))
+    assert first.status_code == 201, first.text
+    assert api.post(url, files=batch(2)).status_code == 400  # the case is full now
+    again = api.post(url, files=batch(2), headers=_hdr(_key("lim")))
+    assert again.status_code == 201 and again.json() == first.json()
+
+
+def test_expired_row_is_ignored_even_before_a_purge():
+    api = make_user("farmer@example.com")
+    farm, _ = _setup(api)
+    url, body, _ = _finance(farm)
+    assert api.post(url, json=body, headers=_hdr(_key())).status_code == 201
+    db = database.SessionLocal()
+    db.query(IdempotentRequest).one().created_at = utcnow() - timedelta(hours=25)
+    db.commit()
+    db.close()
+    idem_mod._last_purge = idem_mod.time.monotonic()  # no purge will run
+    assert api.post(url, json={**body, "amount": 5}, headers=_hdr(_key())).status_code == 201  # same key, other body: fine now
+    assert _count(FinanceRecord) == 2
 
 
 def test_old_rows_are_removed():

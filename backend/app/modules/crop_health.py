@@ -170,9 +170,9 @@ def case_summary(db, c: DiseaseCase) -> dict:
 @router.post("/disease-cases", status_code=201)
 def create_case(body: CaseIn, request: Request, ctx: AuthContext = Depends(require_verified), db: DbSession = Depends(get_db),
                 idem: Idempotency = Depends(idempotency)):
+    farm, _ = get_farm_for(db, ctx.user, body.farm_id, "case.create")
     if idem.cached:
         return idem.cached
-    farm, _ = get_farm_for(db, ctx.user, body.farm_id, "case.create")
     field = cycle = None
     if body.field_id:
         field = db.get(Field, body.field_id)
@@ -225,36 +225,51 @@ def list_cases(status: str | None = None, farm_id: uuid.UUID | None = None, ctx:
     return {"items": [case_summary(db, c) for c in db.scalars(q.order_by(DiseaseCase.updated_at.desc()).limit(200))]}
 
 
+def _remove_files(keys: list[str]) -> None:
+    for k in keys:
+        try:
+            storage.delete(k)
+        except OSError:
+            pass
+
+
 @router.post("/disease-cases/{case_id}/attachments", status_code=201)
 async def upload_attachments(case_id: uuid.UUID, files: list[UploadFile] = File(...), is_followup: bool = Form(False),
                              ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db),
                              idem: Idempotency = Depends(idempotency)):
-    if idem.cached:
-        return idem.cached
     case, access, perms = get_case_for(db, ctx, case_id)
     if access != "farm" or "case.create" not in perms:
         raise AppError(403, "forbidden", "Only farm members can add photos to this case")
+    if idem.cached:
+        return idem.cached
     if len(files) > MAX_PHOTOS_PER_UPLOAD:
         raise bad_request(f"Upload at most {MAX_PHOTOS_PER_UPLOAD} photos at a time")
     existing = db.scalar(select(func.count()).select_from(CaseAttachment).where(CaseAttachment.case_id == case.id))
     if existing + len(files) > MAX_PHOTOS_PER_CASE:
         raise bad_request(f"A case can have at most {MAX_PHOTOS_PER_CASE} photos")
     max_bytes = get_settings().max_upload_mb * 1024 * 1024
-    out = []
-    for f in files:
-        raw = await f.read(max_bytes + 1)
-        meta = storage.process_image_upload(raw, f"cases/{case.id}")
-        quality = assess_quality(storage.get(meta["storage_key"])).as_dict()
-        a = CaseAttachment(case_id=case.id, uploaded_by=ctx.user.id, is_followup=is_followup, quality=quality, **meta)
-        db.add(a)
-        out.append(a)
-    db.flush()
-    result = {"items": [attachment_out(a) for a in out]}
-    idem.remember(db, 201, result)
+    out, written = [], []
     try:
-        db.commit()
-    except IntegrityError as e:
-        return idem.conflict(db, e)
+        for f in files:
+            raw = await f.read(max_bytes + 1)
+            meta = storage.process_image_upload(raw, f"cases/{case.id}")
+            written.append(meta["storage_key"])
+            quality = assess_quality(storage.get(meta["storage_key"])).as_dict()
+            a = CaseAttachment(case_id=case.id, uploaded_by=ctx.user.id, is_followup=is_followup, quality=quality, **meta)
+            db.add(a)
+            out.append(a)
+        db.flush()
+        result = {"items": [attachment_out(a) for a in out]}
+        idem.remember(db, 201, result)
+        try:
+            db.commit()
+        except IntegrityError as e:
+            replay = idem.conflict(db, e)
+            _remove_files(written)  # lost the race: the winner's photos are the ones kept
+            return replay
+    except BaseException:
+        _remove_files(written)
+        raise
     return result
 
 
