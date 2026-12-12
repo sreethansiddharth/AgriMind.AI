@@ -1,17 +1,24 @@
-// Is this phone connected? navigator.onLine is only a hint (it says "online" behind a dead router), so a request that
-// fails to reach the server also marks us offline, and any answer from the server marks us online again.
-// While offline a small request to the server's health check runs every few seconds, so the page recovers by itself.
+// Is this phone connected? navigator.onLine is only a hint (it says "online" behind a dead router), so requests that fail to
+// reach the server count too: ONE failed request does not make the app "offline" (the normal retries handle a blip), two in a
+// row do, as does navigator.onLine === false. Any answer from the server marks us online again.
+// After the first failure a check of the server's health page runs soon; while offline it repeats every few seconds, so the
+// page recovers by itself.
 import { useSyncExternalStore } from "react";
 
-const HEALTH_URL = "/api/v1/health";
+/** The API's address, used by api() and by the health check below. */
+export const API_BASE = "/api/v1";
+const HEALTH_URL = `${API_BASE}/health`;
+const FIRST_PROBE_MS = 3_000;
 const PROBE_MS = 15_000;
+const FAILURES_FOR_OFFLINE = 2;
 const listeners = new Set<() => void>();
 const comeBack = new Set<() => void>();
-let failed = false;
+let failures = 0;
 let probe: ReturnType<typeof setInterval> | undefined;
+let soon: ReturnType<typeof setTimeout> | undefined;
 
 export function isOnline(): boolean {
-  return (typeof navigator === "undefined" || navigator.onLine !== false) && !failed;
+  return (typeof navigator === "undefined" || navigator.onLine !== false) && failures < FAILURES_FOR_OFFLINE;
 }
 
 let last = true;
@@ -29,9 +36,16 @@ function refresh() {
   }
 }
 
-/** Called by api(): true when the server answered (with anything), false when the request never got there. */
+/** Called by api(): true when the server answered (with anything usable), false when the request never got there. */
 export function reportNetwork(reached: boolean): void {
-  failed = !reached;
+  if (reached) {
+    failures = 0;
+    if (soon) clearTimeout(soon);
+    soon = undefined;
+  } else {
+    failures += 1;
+    if (failures === 1 && !soon && typeof window !== "undefined") soon = setTimeout(() => { soon = undefined; void check(); }, FIRST_PROBE_MS);
+  }
   refresh();
 }
 
@@ -41,16 +55,22 @@ export function onBackOnline(fn: () => void): () => void {
   return () => { comeBack.delete(fn); };
 }
 
+async function check() {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    await fetch(HEALTH_URL, { cache: "no-store", signal: ctl.signal });
+    reportNetwork(true);
+  } catch {
+    reportNetwork(false);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function startProbe() {
   if (probe || typeof window === "undefined") return;
-  probe = setInterval(() => {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 8000);
-    fetch(HEALTH_URL, { cache: "no-store", signal: ctl.signal })
-      .then(() => reportNetwork(true))
-      .catch(() => { /* still offline */ })
-      .finally(() => clearTimeout(timer));
-  }, PROBE_MS);
+  probe = setInterval(() => { void check(); }, PROBE_MS);
 }
 
 function stopProbe() {
@@ -61,8 +81,8 @@ function stopProbe() {
 if (typeof window !== "undefined") {
   last = isOnline();
   if (!last) startProbe();
-  // the browser's own word beats an old failed request: when it says we are back, try again
-  window.addEventListener("online", () => { failed = false; refresh(); });
+  // the browser's own word beats old failed requests: when it says we are back, try again
+  window.addEventListener("online", () => { failures = 0; refresh(); });
   window.addEventListener("offline", () => refresh());
 }
 

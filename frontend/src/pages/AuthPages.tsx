@@ -5,7 +5,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import FarmHero, { FarmScene, HeroNav, sceneTimeNow } from "../components/FarmHero";
 import { Button, Checkbox, ErrorNotice, Input, Notice, Select, Spinner, useAction } from "../components/ui";
 import { api } from "../lib/api";
-import { useMe } from "../lib/auth";
+import { useMe, useSignOutPending } from "../lib/auth";
 import LanguageSelect from "../components/LanguageSelect";
 import { useI18n } from "../lib/i18n";
 import { fmtDate } from "../lib/util";
@@ -189,6 +189,7 @@ export function Login() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const { data: me } = useMe();
+  const signOutPending = useSignOutPending();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [mfaToken, setMfaToken] = useState<string | null>(params.get("mfa_token"));
@@ -241,6 +242,7 @@ export function Login() {
       footer={as === "admin" ? <>Admin accounts are created by an existing administrator.</>
         : as === "expert" ? <>New expert? <Link to="/register?as=expert" className="font-semibold text-leaf-700">Join as an expert</Link></>
         : <>New here? <Link to="/register" className="font-semibold text-leaf-700">Create an account</Link></>}>
+      {signOutPending && <div className="mb-4"><Notice tone="warn" title="You are offline">You will be fully signed out when you reconnect.</Notice></div>}
       <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1" role="tablist" aria-label="Sign in as">
         {(["user", "expert", "admin"] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={as === k} onClick={() => { setAs(k); setOtpMode(false); setRoleError(null); }}

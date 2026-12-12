@@ -25,13 +25,17 @@ export default function OfflineBar({ extra }: { extra?: ReactNode }) {
     ro?.observe(ref.current);
     return () => { ro?.disconnect(); root.style.removeProperty("--offline-bar-h"); };
   }, [online]);
-  if (online) return null;
+  // The live region is always in the page and only its content changes, so screen readers announce "You are offline".
   return (
-    <div ref={ref} role="status" aria-label="Offline notice" data-testid="offline-bar"
-      className="sticky top-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-1 bg-amber-100 px-3 py-2 text-sm leading-snug text-amber-950 shadow-sm ring-1 ring-amber-300">
-      <WifiOff className="h-4 w-4 shrink-0" aria-hidden />
-      <p className="min-w-0 flex-1 basis-60">{ENTRIES_CAN_WAIT ? WITH_ENTRIES : LOOK_ONLY}</p>
-      <div data-slot="offline-waiting" className="flex items-center gap-2">{extra}</div>
+    <div role="status" aria-live="polite" data-testid="offline-region" className="sticky top-0 z-30">
+      {!online && (
+        <div ref={ref} data-testid="offline-bar"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-amber-100 px-3 py-2 text-sm leading-snug text-amber-950 shadow-sm ring-1 ring-amber-300">
+          <WifiOff className="h-4 w-4 shrink-0" aria-hidden />
+          <p className="min-w-0 flex-1 basis-60">{ENTRIES_CAN_WAIT ? WITH_ENTRIES : LOOK_ONLY}</p>
+          <div data-slot="offline-waiting" className="flex items-center gap-2">{extra}</div>
+        </div>
+      )}
     </div>
   );
 }

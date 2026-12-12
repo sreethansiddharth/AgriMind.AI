@@ -127,6 +127,7 @@ function CycleForm({ farm, fieldId, onDone }: { farm: any; fieldId: string; onDo
       await api(`/farms/${farm.id}/crop-cycles`, { body: { field_id: fieldId, ...f, season: f.season || null, sowing_date: f.sowing_date || null, variety: f.variety || null } });
       onDone();
     }); }}>
+      <SavedNote query={crops} />
       <div className="grid gap-3 sm:grid-cols-2">
         <Select label="Crop" required value={f.crop_code} onChange={(e) => set("crop_code", e.target.value)} placeholder="Choose crop"
           options={(crops.data?.items ?? []).map((c: any) => ({ value: c.code, label: c.local_names?.hi ? `${c.name} (${c.local_names.hi})` : c.name }))} />
@@ -313,6 +314,7 @@ function IrrigationPanel({ farm, fieldId }: { farm: any; fieldId: string }) {
   const decisionText: Record<string, string> = { irrigate: "Irrigation likely needed", hold: "No irrigation needed yet", insufficient_data: "More information needed", not_applicable: "Not applicable" };
   return (
     <Card title="Irrigation advice" actions={<Button variant="secondary" busy={advise.busy} onClick={() => advise.run(async () => { await api(`/irrigation/fields/${fieldId}/recommendation`, { method: "POST" }); refresh(); })}>Check now</Button>}>
+      <SavedNote query={q} />
       <UpgradeAwareError error={advise.error} />
       {q.isLoading ? <Spinner /> : latest ? (
         <div className="space-y-2">
@@ -363,6 +365,7 @@ function SoilPanel({ farm, fieldId }: { farm: any; fieldId: string }) {
   const { busy, error, run } = useAction();
   return (
     <Card title="Soil tests" actions={farm.permissions.includes("soil.manage") && !adding && <Button variant="secondary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add result</Button>}>
+      <SavedNote query={q} />
       <p className="mb-3 text-xs text-gray-500">{q.data?.note}</p>
       {adding && (
         <form className="mb-4 space-y-3 rounded-lg border border-leaf-100 p-3" onSubmit={(e) => { e.preventDefault(); run(async () => {
@@ -413,6 +416,7 @@ function MoneyTab({ farm }: { farm: any }) {
   const cats = d.categories[f.kind];
   return (
     <div className="space-y-4">
+      <SavedNote query={q} />
       <div className="grid grid-cols-3 gap-3 text-center">
         <Card><p className="text-xs text-gray-500">Income</p><p className="text-lg font-bold text-leaf-700">{fmtINR(d.summary.income)}</p></Card>
         <Card><p className="text-xs text-gray-500">Expenses</p><p className="text-lg font-bold text-red-700">{fmtINR(d.summary.expense)}</p></Card>
@@ -453,9 +457,10 @@ function TimelineTab({ farm }: { farm: any }) {
   const q = useQuery({ queryKey: ["timeline", farm.id], queryFn: () => api(`/farms/${farm.id}/timeline`) });
   if (q.isLoading) return <Spinner />;
   if (q.error) return <ErrorNotice error={q.error} />;
-  if (!q.data.items.length) return <Empty title="Nothing recorded yet">Planting, irrigation, plant cases, expert advice and harvests will appear here.</Empty>;
+  if (!q.data.items.length) return <><SavedNote query={q} /><Empty title="Nothing recorded yet">Planting, irrigation, plant cases, expert advice and harvests will appear here.</Empty></>;
   return (
     <Card>
+      <SavedNote query={q} />
       <ol className="relative ml-2 border-l border-leaf-200">
         {q.data.items.map((e: any) => (
           <li key={e.id} className="mb-4 ml-4">
@@ -479,6 +484,7 @@ function PeopleTab({ farm }: { farm: any }) {
   const remove = async (id: string) => { await api(`/farms/${farm.id}/members/${id}`, { method: "DELETE" }); qc.invalidateQueries({ queryKey: ["members", farm.id] }); };
   return (
     <div className="space-y-4">
+      <SavedNote query={q} />
       {canManage && (
         <Card title="Add a person">
           <form className="grid gap-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); run(async () => {

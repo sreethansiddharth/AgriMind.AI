@@ -3,8 +3,12 @@
 //    no notifications, admin, shop, support, sessions, push devices or tickets.
 //  - Rows are keyed "<userId>:reads"; "lastAccount" in the meta store says whose data may be shown at start. It is read back
 //    only once we know who is signed in (online: the answer of /auth/me, offline: the saved copy of it).
+//  - A row is only written when lastAccount is still this tab's account and the snapshot's own `me` is that account (another
+//    tab may have signed somebody else in), and only read when the row's saved `me` is the account that is signing in.
+//  - Saved data is thrown away 7 days after it was last written.
 //  - Signing out, "sign out everywhere", deleting the account, an expired session (401) or a different account signing in
-//    all remove the previous account's rows.
+//    remove every saved row that does not belong to the account that stays (and, for an expired session, the waiting entries
+//    of that account are kept for 7 days). Other tabs are told through a BroadcastChannel and stop saving.
 //  - Nothing here ever throws into the screen: when IndexedDB is missing, blocked or full the app works as before and
 //    says so once.
 import { dehydrate, hydrate, type DehydratedState, type QueryClient } from "@tanstack/react-query";
@@ -19,9 +23,12 @@ export const SAVED_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const SAVE_DELAY_MS = 1500;
-const KEEP_QUEUE_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KEEP_QUEUE_MS = 7 * DAY_MS;
+const RETAIN_MS = 7 * DAY_MS;   // saved reads older than this are dropped
 const MAX_MARKET_QUERIES = 8;   // one per filter choice: keep the latest few only
 const GIVE_UP_MS = 4000;        // a stuck database must never hold up sign-in or sign-out
+const SIGNOUT_FLAG = "am_signout_pending";
 
 type Saved = { v: 1; savedAt: number; state: DehydratedState };
 
@@ -34,8 +41,15 @@ let epoch = 0;                         // a write scheduled before a wipe must n
 let timer: ReturnType<typeof setTimeout> | undefined;
 let chain: Promise<void> = Promise.resolve();
 let warned = false;
+let channel: BroadcastChannel | null = null;
 
 const rowKey = (userId: string) => `${userId}:reads`;
+const isFresh = (row?: Saved | null): row is Saved => !!row && typeof row.savedAt === "number" && Date.now() - row.savedAt < RETAIN_MS;
+
+function meIdOf(state?: DehydratedState): string | undefined {
+  const data = state?.queries?.find((q) => q.queryKey[0] === "me")?.state.data as { id?: unknown } | null | undefined;
+  return typeof data?.id === "string" ? data.id : undefined;
+}
 
 function unavailable() {
   if (warned) return;
@@ -54,6 +68,10 @@ function withLimit<T>(p: Promise<T>, fallback: T): Promise<T> {
     const t = setTimeout(() => resolve(fallback), GIVE_UP_MS);
     p.then((v) => { clearTimeout(t); resolve(v); }, () => { clearTimeout(t); resolve(fallback); });
   });
+}
+
+function tell(message: { type: "signed-in"; userId: string } | { type: "signed-out" }) {
+  try { channel?.postMessage(message); } catch { /* other tabs will notice at their next check */ }
 }
 
 function snapshot(qc: QueryClient): DehydratedState {
@@ -84,9 +102,12 @@ function save() {
   const user = current, mine = epoch;
   let state: DehydratedState;
   try { state = snapshot(client); } catch { return; }
+  if (meIdOf(state) !== user) return;   // the copy of /auth/me must be this account's
   void enqueue(async () => {
     if (mine !== epoch || suspended) return;
     try {
+      // another tab may have signed somebody else in since: then this tab must not write
+      if ((await store.get<string>("meta", "lastAccount")) !== user) return;
       await store.put("saved", rowKey(user), { v: 1, savedAt: Date.now(), state } satisfies Saved);
     } catch {
       unavailable();   // blocked or full: keep working without saving
@@ -97,6 +118,16 @@ function save() {
 function purgeMemory() {
   try { client?.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" }); } catch { /* nothing to do */ }
   hydratedFor = null;
+}
+
+/** Another tab signed out or signed somebody else in: this tab stops saving and drops what it holds. */
+function otherTabChanged(msg: { type: "signed-in"; userId: string } | { type: "signed-out" }) {
+  if (msg.type === "signed-in" && (!current || msg.userId === current)) return;
+  stopSaving();
+  ended = true;       // the other tab already did the clearing: a 401 here must not start it again
+  current = null;
+  purgeMemory();
+  void client?.invalidateQueries({ queryKey: ["me"] });
 }
 
 /** Call once from main.tsx. */
@@ -111,33 +142,50 @@ export function startOfflineSaving(qc: QueryClient): void {
   const flush = () => { if (timer) { clearTimeout(timer); save(); } };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
   window.addEventListener("pagehide", flush);
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel("agrimind-offline");
+      channel.onmessage = (e) => { if (e.data?.type === "signed-in" || e.data?.type === "signed-out") otherTabChanged(e.data); };
+    }
+  } catch { channel = null; }
   // the connection is back: ask the server again (a real 401 then signs the person out as usual)
   onBackOnline(() => { void qc.invalidateQueries(); });
+  // saved reads nobody has opened for 7 days are dropped, with the "last account" note
+  void enqueue(async () => {
+    const last = await store.get<string>("meta", "lastAccount");
+    if (!last) return;
+    const row = await store.get<Saved>("saved", rowKey(last));
+    if (!isFresh(row)) { await store.del("saved", rowKey(last)); await store.del("meta", "lastAccount"); }
+  });
 }
 
 /** The server (or the saved copy, offline) says who is signed in. Puts back that account's saved data. Never throws. */
 export async function accountSignedIn(me: { id: string }): Promise<void> {
   const qc = client;
   if (!qc) return;
+  const before = current;
   await withLimit((async () => {
     try {
       if (current && current !== me.id) purgeMemory();   // another account in this tab: nothing of the last one stays in memory
       const last = await store.get<string>("meta", "lastAccount");
-      for (const other of new Set([last, current])) {
-        if (other && other !== me.id) await store.clearAccount(other);   // a different account signs in: the previous one's data goes
-      }
+      // every saved or waiting row that is not this account's goes: no orphans of earlier accounts
+      await store.purgeRows((_s, key) => !key.startsWith(`${me.id}:`));
       const kept = await store.get<{ userId: string; until: number }>("meta", "keptQueue");
       if (kept) {
         // after an expired session the waiting entries stay for 7 days, for the same account only
-        if (kept.userId !== me.id || kept.until < Date.now()) await store.clearAccount(kept.userId);
+        if (kept.userId === me.id && kept.until < Date.now()) await store.clearAccount(me.id, ["saved"]);
         await store.del("meta", "keptQueue");
       }
       if (last !== me.id) await store.put("meta", "lastAccount", me.id);
       if (hydratedFor !== me.id) {
         const row = await store.get<Saved>("saved", rowKey(me.id));
-        if (row?.v === 1 && row.state?.queries) {
-          const queries = row.state.queries.filter((q) => q.queryKey[0] !== "me" && SAVED_KEYS.has(String(q.queryKey[0])));
-          hydrate(qc, { ...row.state, queries });   // keeps anything newer that is already in memory
+        if (row) {
+          if (isFresh(row) && row.v === 1 && meIdOf(row.state) === me.id) {
+            const queries = row.state.queries.filter((q) => q.queryKey[0] !== "me" && SAVED_KEYS.has(String(q.queryKey[0])));
+            hydrate(qc, { ...row.state, queries });   // keeps anything newer that is already in memory
+          } else {
+            await store.del("saved", rowKey(me.id));   // old, or not this account's after all
+          }
         }
       }
     } catch {
@@ -148,18 +196,23 @@ export async function accountSignedIn(me: { id: string }): Promise<void> {
   current = me.id;
   ended = false;
   suspended = false;
+  if (before !== me.id) tell({ type: "signed-in", userId: me.id });
   schedule();
 }
 
-/** Offline: the copy of /auth/me saved for the last signed-in account, or null. Never throws. */
+/** Offline: the copy of /auth/me saved for the last signed-in account (not older than 7 days), or null. Never throws. */
 export async function cachedMe<T extends { id: string }>(): Promise<T | null> {
   return withLimit((async () => {
     try {
       const last = await store.get<string>("meta", "lastAccount");
       if (!last) return null;
       const row = await store.get<Saved>("saved", rowKey(last));
-      const me = row?.state?.queries?.find((q) => q.queryKey[0] === "me")?.state.data as T | undefined;
-      return me && me.id === last ? me : null;
+      if (!isFresh(row)) {
+        await store.del("saved", rowKey(last)); await store.del("meta", "lastAccount");
+        return null;
+      }
+      const me = row.state?.queries?.find((q) => q.queryKey[0] === "me")?.state.data as T | undefined;
+      return me && typeof me.id === "string" && me.id === last ? me : null;
     } catch {
       unavailable();
       return null;
@@ -174,32 +227,58 @@ function stopSaving() {
   timer = undefined;
 }
 
-/** The server said the session is gone (401). Saved reads are removed at once; waiting entries are kept 7 days for the same account. */
+/** The server said the session is gone (401, refresh refused). Saved reads of everybody are removed at once; the waiting entries
+ *  of this account are kept 7 days for the same account. */
 export function sessionEnded(): void {
   if (ended) return;
   ended = true;
   stopSaving();
   const user = current;
+  tell({ type: "signed-out" });
   void enqueue(async () => {
-    const id = user ?? (await store.get<string>("meta", "lastAccount"));
-    if (!id) return;
-    await store.clearAccount(id, ["queue"]);
+    const marker = await store.get<{ userId: string; until: number }>("meta", "keptQueue");
+    const last = await store.get<string>("meta", "lastAccount");
+    const id = user ?? last ?? marker?.userId ?? null;
+    await store.purgeRows((s, key) => !(s === "queue" && id && key.startsWith(`${id}:`)));
     await store.del("meta", "lastAccount");
-    await store.put("meta", "keptQueue", { userId: id, until: Date.now() + KEEP_QUEUE_MS });
+    if (id && marker?.userId !== id) await store.put("meta", "keptQueue", { userId: id, until: Date.now() + KEEP_QUEUE_MS });
   });
 }
 
-/** The person signed out, signed out everywhere or deleted the account: everything saved for the account goes, queue included. */
+/** The person signed out, signed out everywhere or deleted the account: everything saved goes, queue included. */
 export async function clearSavedData(): Promise<void> {
   ended = true;
   stopSaving();
-  const user = current;
   current = null;
   hydratedFor = null;
+  tell({ type: "signed-out" });
   await withLimit(enqueue(async () => {
-    const last = await store.get<string>("meta", "lastAccount");
-    for (const id of new Set([user, last])) if (id) await store.clearAccount(id);
+    await store.purgeRows(() => true);
     await store.del("meta", "lastAccount");
     await store.del("meta", "keptQueue");
   }), undefined);
+}
+
+// ---------------- a sign-out that could not reach the server ----------------
+// The cookie is still valid then. The fact is kept in IndexedDB (and localStorage, which can be read at once) and the
+// logout is repeated as soon as there is a signal, before anything else is asked of the server (see lib/auth.tsx).
+
+export async function markSignOutPending(): Promise<void> {
+  try { localStorage.setItem(SIGNOUT_FLAG, "1"); } catch { /* blocked */ }
+  await withLimit(store.put("meta", "signOutPending", Date.now()).catch(() => undefined), undefined);
+}
+
+export function signOutPendingFast(): boolean {
+  try { return localStorage.getItem(SIGNOUT_FLAG) === "1"; } catch { return false; }
+}
+
+export async function isSignOutPending(): Promise<boolean> {
+  if (signOutPendingFast()) return true;
+  return withLimit(store.get("meta", "signOutPending").then((v) => !!v, () => false), false);
+}
+
+export async function clearSignOutPending(): Promise<void> {
+  try { localStorage.removeItem(SIGNOUT_FLAG); } catch { /* blocked */ }
+  await withLimit(store.del("meta", "signOutPending").catch(() => undefined), undefined);
+  window.dispatchEvent(new Event("am-signout-pending"));
 }

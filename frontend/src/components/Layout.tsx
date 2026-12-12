@@ -13,12 +13,13 @@ import { AppBackdrop, SidebarScene } from "./Scenery";
 import { Notice, Spinner } from "./ui";
 
 export function RequireAuth({ children }: { children?: ReactNode }) {
-  const { data: me, isLoading, error } = useMe();
+  const { data: me, isLoading, error, refetch, isFetching } = useMe();
   const loc = useLocation();
   if (isLoading) return <Spinner />;
   // No connection and no saved sign-in on this phone: we cannot tell who this is, so do not send them to the login page.
   if (!me && error instanceof ApiError && error.status === 0) {
-    return <div className="mx-auto max-w-md p-6"><Notice tone="warn" title="This needs a signal.">You are offline and nothing is saved on this phone yet. Connect to the internet to sign in.</Notice></div>;
+    return <div className="mx-auto max-w-md p-6"><Notice tone="warn" title="This needs a signal.">You are offline and nothing is saved on this phone yet. Connect to the internet to sign in.</Notice>
+      <button type="button" onClick={() => void refetch()} disabled={isFetching} className="mt-3 min-h-[44px] rounded-lg bg-leaf-600 px-4 text-sm font-semibold text-white disabled:opacity-60">Try again</button></div>;
   }
   if (!me) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname)}`} replace />;
   return <>{children ?? <Outlet />}</>;

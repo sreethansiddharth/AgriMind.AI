@@ -4,7 +4,7 @@
 
 import { isQuietError, successMessage } from "./actionMessages";
 import { sessionEnded } from "./offline/persist";
-import { reportNetwork } from "./offline/status";
+import { API_BASE, reportNetwork } from "./offline/status";
 import { notify } from "./toast";
 
 export class ApiError extends Error {
@@ -19,7 +19,11 @@ export class ApiError extends Error {
   }
 }
 
-const BASE = "/api/v1";
+const BASE = API_BASE;
+
+/** Something that must happen before any other request (finishing an offline sign-out): set by lib/auth.tsx. */
+let gate: (() => Promise<void>) | null = null;
+export function setRequestGate(fn: () => Promise<void>) { gate = fn; }
 
 function csrfToken(): string | undefined {
   return document.cookie
@@ -28,9 +32,12 @@ function csrfToken(): string | undefined {
     ?.split("=")[1];
 }
 
-let refreshing: Promise<boolean> | null = null;
+/** ok: new cookies issued. rejected: the server said no (401/403): the session is really gone. unreachable: no answer, or a
+ *  captive portal / server error: we do not know, so the session must be treated as still there. */
+type Refresh = "ok" | "rejected" | "unreachable";
+let refreshing: Promise<Refresh> | null = null;
 
-function refreshSession(): Promise<boolean> {
+function refreshSession(): Promise<Refresh> {
   if (!refreshing) {
     const token = csrfToken();
     refreshing = fetch(`${BASE}/auth/refresh`, {
@@ -38,8 +45,8 @@ function refreshSession(): Promise<boolean> {
       credentials: "include",
       headers: token ? { "X-CSRF-Token": token } : {},
     })
-      .then((r) => r.ok || r.status === 409)
-      .catch(() => false)
+      .then((r): Refresh => (r.ok || r.status === 409 ? "ok" : r.status === 401 || r.status === 403 ? "rejected" : "unreachable"))
+      .catch((): Refresh => "unreachable")
       .finally(() => {
         setTimeout(() => (refreshing = null), 0);
       });
@@ -91,7 +98,10 @@ function toastFailure(e: unknown, method: string, path: string) {
   }
 }
 
+const NO_CONNECTION = "No connection. Check your internet and try again.";
+
 async function request<T = any>(path: string, opts: Options = {}, retry = true): Promise<T> {
+  if (gate && !path.startsWith("/auth/logout")) await gate();
   const method = opts.method ?? (opts.body !== undefined || opts.form ? "POST" : "GET");
   const headers: Record<string, string> = { ...opts.headers };
   if (method !== "GET") {
@@ -116,12 +126,18 @@ async function request<T = any>(path: string, opts: Options = {}, retry = true):
     reportNetwork(true);
   } catch {
     reportNetwork(false);
-    throw new ApiError(0, "network_error", "No connection. Check your internet and try again.");
+    throw new ApiError(0, "network_error", NO_CONNECTION);
   }
   if (res.status === 401 && retry && !path.startsWith("/auth/login") && !path.startsWith("/auth/refresh")) {
     const data = await res.clone().json().catch(() => null);
-    if (data?.error?.code === "not_authenticated" && (await refreshSession())) {
-      return request<T>(path, opts, false);
+    if (data?.error?.code === "not_authenticated") {
+      const refreshed = await refreshSession();
+      if (refreshed === "ok") return request<T>(path, opts, false);
+      if (refreshed === "unreachable") {
+        // could not ask the server: that is a connection problem, not a signed-out session
+        reportNetwork(false);
+        throw new ApiError(0, "network_error", NO_CONNECTION);
+      }
     }
   }
   if (!res.ok) {
@@ -133,6 +149,18 @@ async function request<T = any>(path: string, opts: Options = {}, retry = true):
   }
   if (res.status === 204) return undefined as T;
   const ctype = res.headers.get("content-type") ?? "";
+  if (path === "/auth/me") {
+    // A sign-in page of a Wi-Fi hotspot answers 200 with HTML: that is "no connection", never "somebody else's answer".
+    let body: unknown;
+    try {
+      if (!ctype.includes("application/json")) throw new Error("not json");
+      body = await res.json();
+    } catch {
+      reportNetwork(false);
+      throw new ApiError(0, "network_error", NO_CONNECTION);
+    }
+    return body as T;
+  }
   return (ctype.includes("application/json") ? res.json() : (res.blob() as unknown)) as Promise<T>;
 }
 

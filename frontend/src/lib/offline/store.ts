@@ -73,3 +73,19 @@ export function clearAccount(userId: string, keep: StoreName[] = []): Promise<vo
   const names = STORES.filter((s) => s !== "meta" && !keep.includes(s));
   return run(names, "readwrite", (t) => { names.forEach((s) => t.objectStore(s).delete(range)); }).then(() => undefined);
 }
+
+/** Deletes the rows of the `saved` and `queue` stores for which `doomed` says yes (any account). */
+export function purgeRows(doomed: (store: StoreName, key: string) => boolean): Promise<void> {
+  const names: StoreName[] = ["saved", "queue"];
+  return run(names, "readwrite", (t) => {
+    for (const s of names) {
+      const req = t.objectStore(s).openCursor();
+      req.onsuccess = () => {
+        const c = req.result;
+        if (!c) return;
+        if (doomed(s, String(c.key))) c.delete();
+        c.continue();
+      };
+    }
+  }).then(() => undefined);
+}

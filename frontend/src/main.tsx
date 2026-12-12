@@ -24,8 +24,8 @@ const queryClient = new QueryClient({
       networkMode: "always",
       // Saved data is not asked for again while offline (it would only turn into an error); online it refetches when stale.
       refetchOnMount: (query) => isOnline() || query.state.data === undefined,
-      // Retry transient network failures (slow rural connections), never auth/permission errors, and never while offline.
-      retry: (count, err) => err instanceof ApiError && (err.status === 0 || err.status >= 500) && isOnline() && count < 2,
+      // Retry transient network failures (slow rural connections), never auth/permission errors.
+      retry: (count, err) => err instanceof ApiError && (err.status === 0 || err.status >= 500) && count < 2,
     },
     mutations: { networkMode: "always" },
   },
