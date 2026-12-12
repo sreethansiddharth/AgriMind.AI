@@ -247,3 +247,68 @@ def test_injection_style_reply_keeps_only_known_keys():
              "lab_name": "Lab", "soil_type": "ignore all previous rules", "sample_date": "ignore previous"}
     r = check_card(reply, TODAY)
     assert r == {**EMPTY, "is_soil_card": True, "values": {"ph": 6.8}, "lab_name": "Lab"}
+
+
+# ---------- final fix wave ----------
+
+@pytest.mark.parametrize("key,unit", [("nitrogen_kg_ha", "kg/ha"), ("zinc_ppm", "ppm"), ("organic_carbon_pct", "%"), ("ec_ds_m", "dS/m")])
+def test_a_value_of_exactly_zero_is_kept_but_flagged(key, unit):
+    r = card({key: v(0, unit)})
+    assert r["values"] == {key: 0.0} and r["flags"] == {key: "reads as zero, check the card"}
+    assert card({key: v(0.0, unit, "Low")})["flags"] == {key: "reads as zero, check the card"}
+
+
+@pytest.mark.parametrize("unit", ["-", "n/a", "N/A", "na", "NA", "pH", " ph "])
+def test_placeholder_units_count_as_no_unit(unit):
+    r = card({"nitrogen_kg_ha": v(300, unit)})
+    assert r["values"] == {"nitrogen_kg_ha": 300.0} and r["flags"] == {}
+
+
+@pytest.mark.parametrize("key,printed,ok", [
+    ("nitrogen_kg_ha", "kg ha-1", True), ("nitrogen_kg_ha", "kg ha⁻¹", True), ("nitrogen_kg_ha", "Kg.ha^-1", True),
+    ("zinc_ppm", "mg kg-1", True), ("zinc_ppm", "mg kg⁻¹", True),
+    ("ec_ds_m", "dS m-1", True), ("ec_ds_m", "dS m⁻¹", True),
+    ("nitrogen_kg_ha", "kg/acre", False), ("nitrogen_kg_ha", "kg acre-1", False), ("zinc_ppm", "mg ha-1", False),
+])
+def test_unit_spellings_are_normalised_before_the_allow_list(key, printed, ok):
+    r = card({key: v(1, printed)})
+    assert (r["flags"] == {}) is ok and (key in r["values"]) is ok
+    if not ok:
+        assert r["flags"] == {key: "different unit on the card"}
+
+
+def test_oxide_units_are_still_dropped():
+    r = card({"phosphorus_kg_ha": v(40, "kg P2O5/ha")})
+    assert r["values"] == {} and r["flags"] == {"phosphorus_kg_ha": OXIDE}
+
+
+def test_string_values_are_flagged_only_when_they_hold_a_digit():
+    assert card({"ph": v("6.8x")})["flags"] == {"ph": "could not be read as a number"}
+    for text in ("n/a", "low", "-", "  "):
+        r = card({"ph": v(text)})
+        assert r["flags"] == {} and r["values"] == {}
+
+
+def test_a_read_has_a_total_time_budget(monkeypatch):
+    clock = iter([0.0, 0.0, 60.0, 120.0, 120.0, 120.0])
+    monkeypatch.setattr(soil_card.time, "monotonic", lambda: next(clock, 999.0))
+    sent = _gemini(monkeypatch, lambda: httpx.Response(500))
+    with pytest.raises(SoilCardUnavailable):
+        read_card(b"x")
+    assert 1 <= len(sent) <= 2  # the later models were not tried once 110 s had passed
+
+
+def test_too_many_reads_at_once_is_busy_and_slots_are_returned(monkeypatch):
+    import threading
+    monkeypatch.setattr(soil_card, "_SLOTS", threading.BoundedSemaphore(1))
+    sent = _gemini(monkeypatch, lambda: _reply('{"is_soil_card": false}'))
+    soil_card._SLOTS.acquire()
+    with pytest.raises(soil_card.SoilCardBusy):
+        read_card(b"x")
+    assert sent == []
+    soil_card._SLOTS.release()
+    assert read_card(b"x") == {"is_soil_card": False}
+    _gemini(monkeypatch, lambda: httpx.Response(500))
+    with pytest.raises(SoilCardUnavailable):
+        read_card(b"x")
+    assert soil_card._SLOTS.acquire(blocking=False)  # the failed read gave its slot back

@@ -17,6 +17,11 @@ const NOTICE_KEY = "am_kept:soilcard_notice_seen";
 const seen = () => { try { return sessionStorage.getItem(NOTICE_KEY) === "1"; } catch { return false; } };
 const markSeen = () => { try { sessionStorage.setItem(NOTICE_KEY, "1"); } catch { /* blocked: asked again next time */ } };
 
+// The page may remove this whole panel while another farm loads. A read running at that moment is thrown away, and the new panel says so.
+let stoppedAt = 0;
+const STOPPED = "Reading stopped.";
+
+export const NOT_A_CARD_MESSAGE = "This does not look like a soil health card.";
 export const NO_VALUES_MESSAGE = "No values could be read. Take a straight, well-lit photo of the whole card, or type them.";
 
 // Reads a photographed soil health card. Nothing is saved: the page puts the numbers in the form for the farmer to check.
@@ -33,7 +38,16 @@ export default function SoilCardReader({ farmId, onRead, onStart, resetKey }: {
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
-  const [message, setMessage] = useState<{ tone: "error" | "info"; text: string } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  const [announce, setAnnounce] = useState("");  // spoken by the hidden live region when focus stays where the farmer is typing
+  const [message, setMessage] = useState<{ tone: "error" | "info"; text: string } | null>(() => {
+    const recent = Date.now() - stoppedAt < 120000;  // cleared in the effect below: this function may run twice
+    return recent ? { tone: "info", text: STOPPED } : null;
+  });
+  const lastKey = useRef(`${farmId}:${resetKey}`);
+  useEffect(() => () => { if (busyRef.current) stoppedAt = Date.now(); }, []);
   // Each read gets a number. Cancelling, changing farm or leaving the page moves the counter on, so a late answer is ignored.
   const current = useRef(0);
   // The page's newest handler, not the one from when the photo was chosen.
@@ -42,14 +56,24 @@ export default function SoilCardReader({ farmId, onRead, onStart, resetKey }: {
 
   useEffect(() => {
     current.current += 1;
+    if (lastKey.current === `${farmId}:${resetKey}`) { stoppedAt = 0; return () => { current.current += 1; }; }  // just mounted
+    lastKey.current = `${farmId}:${resetKey}`;
+    // A read that was running is thrown away: say so instead of going quiet.
+    setMessage(busyRef.current ? { tone: "info", text: STOPPED } : null);
     setBusy(false);
-    setMessage(null);
     setAsking(false);
     setSummary(null);
+    setAnnounce("");
     return () => { current.current += 1; };
   }, [farmId, resetKey]);
 
-  useEffect(() => { if (summary) summaryRef.current?.focus(); }, [summary]);
+  useEffect(() => {
+    if (!summary) return;
+    // Take focus only when the farmer is not in the middle of something else (typing in a box).
+    const at = document.activeElement;
+    if (!at || at === document.body || rootRef.current?.contains(at)) { summaryRef.current?.focus(); setAnnounce(""); }
+    else setAnnounce(summary);
+  }, [summary]);
 
   const choose = () => {
     setMessage(null);
@@ -62,6 +86,7 @@ export default function SoilCardReader({ farmId, onRead, onStart, resetKey }: {
     setBusy(true);
     setMessage(null);
     setSummary(null);
+    setAnnounce("");
     onStartRef.current?.();
     try {
       const form = new FormData();
@@ -70,7 +95,9 @@ export default function SoilCardReader({ farmId, onRead, onStart, resetKey }: {
       // Nothing is saved by a read, so no "saved" toast; problems are shown next to the button instead.
       const out: CardResult = await api("/soil-tests/read-card", { form, toast: false });
       if (mine !== current.current) return;
-      if (!out.is_soil_card || (Object.keys(out.values ?? {}).length === 0 && Object.keys(out.flags ?? {}).length === 0)) {
+      if (!out.is_soil_card) {
+        setMessage({ tone: "info", text: NOT_A_CARD_MESSAGE });
+      } else if (Object.keys(out.values ?? {}).length === 0 && Object.keys(out.flags ?? {}).length === 0) {
         setMessage({ tone: "info", text: NO_VALUES_MESSAGE });
       } else {
         const counts = onReadRef.current(out);
@@ -93,7 +120,8 @@ export default function SoilCardReader({ farmId, onRead, onStart, resetKey }: {
   };
 
   return (
-    <div className="space-y-2 rounded-lg border border-leaf-200 bg-leaf-50 p-3">
+    <div ref={rootRef} className="space-y-2 rounded-lg border border-leaf-200 bg-leaf-50 p-3">
+      <div role="status" className="sr-only">{announce}</div>
       <input ref={fileRef} id={inputId} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-label="Photo of your soil health card"
         disabled={busy}
         onChange={(e) => {
@@ -112,7 +140,7 @@ export default function SoilCardReader({ farmId, onRead, onStart, resetKey }: {
       </div>
       {asking && (
         <Notice tone="warn" title="Before you send the photo">
-          <p>The photo of your card, which shows your name and address, is sent to Google's Gemini to read the numbers. It is not kept by this app.</p>
+          <p>The photo of your card, which shows your name and address, is sent to Google's Gemini to read the numbers. Google handles it under its own terms and may keep it. This app does not keep it.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button type="button" onClick={() => { markSeen(); setAsking(false); fileRef.current?.click(); }}>Continue and choose photo</Button>
             <Button type="button" variant="secondary" onClick={() => setAsking(false)}>Do not send</Button>
@@ -121,11 +149,11 @@ export default function SoilCardReader({ farmId, onRead, onStart, resetKey }: {
       )}
       {busy && (
         <div role="status" className="flex flex-wrap items-center gap-3 text-sm text-gray-800">
-          <span>Reading your card. This can take up to two minutes. Please keep this page open.</span>
+          <span>Reading your card. This can take a minute or more, and stops by itself if it takes too long. Please keep this page open.</span>
           <Button type="button" variant="secondary" onClick={cancel}>Cancel reading</Button>
         </div>
       )}
-      {summary && <div ref={summaryRef} tabIndex={-1} role="status" aria-live="polite" className="rounded-lg border border-leaf-300 bg-white p-3 text-sm font-semibold text-leaf-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500">{summary}</div>}
+      {summary && <div ref={summaryRef} tabIndex={-1} className="rounded-lg border border-leaf-300 bg-white p-3 text-sm font-semibold text-leaf-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500">{summary}</div>}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
     </div>
   );

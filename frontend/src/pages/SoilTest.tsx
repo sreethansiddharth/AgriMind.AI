@@ -76,7 +76,7 @@ export default function SoilTest() {
   const fromCard = (r: CardResult): { filled: number; typing: number } => {
     const cur = fRef.current, cm = marksRef.current, skip = touched.current;
     const next: Record<string, string> = { ...cur };
-    if (!skip.has("source")) next.source = "soil_health_card";
+    // `source` is left alone: it already starts as Soil Health Card, and a farmer who changed it meant to.
     const nm: Record<string, Mark> = {};
     ALL_KEYS.forEach((k) => {
       if (skip.has(k)) return;
@@ -89,12 +89,19 @@ export default function SoilTest() {
         nm[k] = { reason: r.flags[k], dropped: true, kept: typedBefore !== undefined };
       }
     });
-    if (!skip.has("sample_date") && r.sample_date && /^\d{4}-\d{2}-\d{2}$/.test(r.sample_date) && r.sample_date <= today()) { next.sample_date = r.sample_date; nm.sample_date = {}; }
+    if (!skip.has("sample_date") && r.sample_date && /^\d{4}-\d{2}-\d{2}$/.test(r.sample_date) && r.sample_date <= today()) {
+      nm.sample_date = { typed: cur.sample_date && cur.sample_date !== today() && !cm.sample_date && cur.sample_date !== r.sample_date ? cur.sample_date : undefined };
+      next.sample_date = r.sample_date;
+    }
     if (!skip.has("lab_name") && r.lab_name) {
       nm.lab_name = { typed: cur.lab_name && !cm.lab_name && cur.lab_name !== r.lab_name ? cur.lab_name : undefined };
       next.lab_name = r.lab_name;
     }
-    if (!skip.has("soil_texture") && r.soil_texture && opts.soils.some((o: any) => (typeof o === "string" ? o : o.value) === r.soil_texture)) { next.soil_texture = r.soil_texture; nm.soil_texture = {}; }
+    if (!skip.has("soil_texture") && r.soil_texture && opts.soils.some((o: any) => (typeof o === "string" ? o : o.value) === r.soil_texture)) {
+      const name = (code: string) => { const o = opts.soils.find((x: any) => (typeof x === "string" ? x : x.value) === code); return o ? (typeof o === "string" ? o : o.label) : code; };
+      nm.soil_texture = { typed: cur.soil_texture && !cm.soil_texture && cur.soil_texture !== r.soil_texture ? name(cur.soil_texture) : undefined };
+      next.soil_texture = r.soil_texture;
+    }
     setF(next);
     setMarks({ ...cm, ...nm });
     setSaved(false);
@@ -117,7 +124,6 @@ export default function SoilTest() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setSaved(false);
-    setEpoch((n) => n + 1);
     save.run(async () => {
       let fid: string = field?.id;
       if (!fid) {
@@ -132,6 +138,7 @@ export default function SoilTest() {
       await api("/soil-tests", { body });
       setF({ sample_date: today(), lab_name: "", source: "soil_health_card", soil_texture: "", notes: "" });
       setMarks({});
+      setEpoch((n) => n + 1);  // a read still running would fill the form we just cleared
       setSaved(true);
       qc.invalidateQueries({ queryKey: ["soil", fid] });
     });
@@ -148,7 +155,7 @@ export default function SoilTest() {
             <div className="grid gap-3 sm:grid-cols-2">
               <Select label="Farm" value={farmRow?.id ?? ""} onChange={(e) => { dropPhotoValues(); setFarmId(e.target.value); setFieldId(""); setSaved(false); }}
                 options={farms.data.items.map((x: any) => ({ value: x.id, label: x.name }))} />
-              {fields.length > 0 && <Select label="Field" value={field?.id ?? ""} onChange={(e) => { setFieldId(e.target.value); setSaved(false); setEpoch((n) => n + 1); }} options={fields.map((x: any) => ({ value: x.id, label: x.name }))} />}
+              {fields.length > 0 && <Select label="Field" value={field?.id ?? ""} onChange={(e) => { setFieldId(e.target.value); setSaved(false); }} options={fields.map((x: any) => ({ value: x.id, label: x.name }))} />}
             </div>
             {farm.data && fields.length === 0 && <p className="mt-3 text-sm text-gray-600">This farm has no fields yet. Your result will be saved under a field called “Whole farm”, which is created for you when you save.</p>}
           </Card>
@@ -172,7 +179,7 @@ export default function SoilTest() {
                     <div className="grid gap-3 sm:grid-cols-3">
                       {g.fields.map(([k, l, unit, hint]) => (
                         <Input key={k} label={`${l}${unit ? ` (${unit})` : ""}`} type="number" step="any" min="0" inputMode="decimal" value={f[k] ?? ""} onChange={(e) => setBox(k, e.target.value)}
-                          hint={<>{marks[k] && <MarkNote m={marks[k]} />}{hint}</>} aria-invalid={marks[k]?.reason ? true : undefined} className={marks[k] ? (marks[k].reason ? FLAG_CLS : MARK_CLS) : undefined} />
+                          hint={<>{marks[k] && <MarkNote m={marks[k]} />}{hint}</>} aria-invalid={marks[k]?.dropped && !marks[k].kept ? true : undefined} className={marks[k] ? (marks[k].reason ? FLAG_CLS : MARK_CLS) : undefined} />
                       ))}
                     </div>
                   </fieldset>

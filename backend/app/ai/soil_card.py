@@ -8,6 +8,8 @@ import json
 import logging
 import math
 import re
+import threading
+import time
 from datetime import date
 from types import SimpleNamespace
 
@@ -41,10 +43,17 @@ OUT_OF_RANGE = "out of the usual range"
 WRONG_UNIT = "different unit on the card"
 WRONG_WORD = "does not match the word printed beside it"
 NOT_A_NUMBER = "could not be read as a number"
+ZERO = "reads as zero, check the card"
 OXIDE = "the card gives this as an oxide, which this form does not use"
 _OXIDE_KEYS = ("phosphorus_kg_ha", "potassium_kg_ha")
 _OXIDE_MARKS = ("p2o5", "k2o", "oxide")
-_SUBSCRIPTS = str.maketrans("\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089", "0123456789")
+_SUBSCRIPTS = str.maketrans("\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089\u207b\u00b9\u2212\u2013", "0123456789-1--")
+_NO_UNIT = {"", "-", "n/a", "na", "ph"}  # printed placeholders that mean "no unit"
+_NEGATIVE_POWER = re.compile(r"^(kg|mg|ds|ms|mmhos)(ha|kg|m|cm)-1$")  # "kg ha-1" is the same as "kg/ha"
+
+# One read must not run for ever across the fallback models, and only so many may run at once.
+READ_BUDGET_SECONDS = 110.0
+_SLOTS = threading.BoundedSemaphore(8)
 
 # Printed word -> the interpret_soil ratings it agrees with. Salt (EC) is rated normal/caution/high.
 _LOW = {"low", "deficient", "normal"}
@@ -83,6 +92,10 @@ class SoilCardUnavailable(Exception):
     pass
 
 
+class SoilCardBusy(SoilCardUnavailable):
+    """Too many photos are being read at the moment."""
+
+
 def _parse(resp: httpx.Response) -> dict:
     parts = resp.json()["candidates"][0]["content"]["parts"]
     texts = [p["text"] for p in parts if p.get("text") and not p.get("thought")]
@@ -106,11 +119,25 @@ def read_card(image_jpeg: bytes) -> dict:
         ]}],
         "generationConfig": {"response_mime_type": "application/json", "temperature": 0},
     }
+    if not _SLOTS.acquire(blocking=False):
+        raise SoilCardBusy("too many reads at once")
+    try:
+        return _ask(payload, api_key)
+    finally:
+        _SLOTS.release()
+
+
+def _ask(payload: dict, api_key: str) -> dict:
     model = get_settings().gemini_model.removeprefix("models/")
     model = RETIRED_MODEL_MAP.get(model, model)
+    started = time.monotonic()
     for candidate in dict.fromkeys([model, *FALLBACK_MODELS]):
+        left = READ_BUDGET_SECONDS - (time.monotonic() - started)
+        if left < 1:
+            log.warning("Soil card read ran out of time")
+            break
         try:
-            with httpx.Client(timeout=45.0) as client:
+            with httpx.Client(timeout=httpx.Timeout(min(45.0, left))) as client:
                 resp = client.post(GEMINI_API_URL.format(model=candidate), headers={"x-goog-api-key": api_key}, json=payload)
         except httpx.HTTPError as e:
             log.warning("Soil card request failed: %s", type(e).__name__)
@@ -177,14 +204,19 @@ def check_card(reply: dict, today: date) -> dict:
         if not isinstance(entry, dict):
             continue
         value = entry.get("value")
-        if isinstance(value, str) and value.strip():
-            result["flags"][key] = NOT_A_NUMBER
+        if isinstance(value, str):
+            if any(c.isdigit() for c in value):
+                result["flags"][key] = NOT_A_NUMBER
             continue
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
         if isinstance(value, float) and not math.isfinite(value):
             continue
         unit = "".join(str(entry.get("unit") or "").lower().translate(_SUBSCRIPTS).split())
+        unit = unit.replace(".", "").replace("\u00b7", "").replace("*", "").replace("^", "")
+        unit = _NEGATIVE_POWER.sub(r"\1/\2", unit)
+        if unit in _NO_UNIT:
+            unit = ""
         if key in _OXIDE_KEYS and (_words(entry.get("form")) == "oxide" or any(m in unit for m in _OXIDE_MARKS)):
             result["flags"][key] = OXIDE
         elif unit and unit not in units:
@@ -193,7 +225,9 @@ def check_card(reply: dict, today: date) -> dict:
             result["flags"][key] = OUT_OF_RANGE
         else:
             result["values"][key] = float(value)
-            if _contradicts(key, float(value), _words(entry.get("word"))):
+            if value == 0 and key != "ph":
+                result["flags"][key] = ZERO
+            elif _contradicts(key, float(value), _words(entry.get("word"))):
                 result["flags"][key] = WRONG_WORD
     result["sample_date"] = _sample_date(reply.get("sample_date"), today)
     result["lab_name"] = _clean_text(reply.get("lab_name")) or None

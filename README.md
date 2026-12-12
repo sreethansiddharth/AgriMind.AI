@@ -215,10 +215,13 @@ must be one the app knows. The model is told never to return name, address, phon
 why every filled box is marked for checking. Oxide detection depends on what the model reports: a plain kg/ha figure that the model labels "unsure" is kept.
 
 **Privacy:** the app does not store or log the photo, the model's reply or the values (logs carry status codes and error class names only). The upload
-framework may hold a photo over 1 MB in a temporary file for the length of the request. Google receives the photo, which shows the farmer's name and address.
+framework may hold a photo over 1 MB in a temporary file for the length of the request. Google receives the photo, which shows the farmer's name and address; Google handles it under its own terms and may keep it (the owner is to confirm which Gemini tier is used; until then the page and the privacy notice say it may be kept).
 
-**Limits:** 10 reads per hour per person (a rejected upload also counts). A read can take up to about 2 minutes; **Cancel reading** only stops waiting, it
-does not stop the request already sent.
+**Limits:** 10 reads per hour per person (a rejected upload also counts); the count is kept per server process, so with several processes each counts on its own.
+One read stops after about 110 seconds in total across the fallback models, and at most 8 reads run at once (more get "The reader is busy, please try again in a
+minute."). **Cancel reading** only stops waiting, it does not stop the request already sent.
+
+Values of exactly 0 are kept but flagged; unit spellings such as "kg ha-1" and "mg kg-1" are accepted, per-acre and oxide units are dropped.
 
 **Accuracy on real cards is not measured.** A test with 3 to 5 real cards (names covered) is still to be done; until then do not rely on the reading.
 
@@ -424,6 +427,8 @@ A checklist for the person deploying. Nothing here is done by the repository; th
    who see a banner they can dismiss; it returns after 30 days. Each authenticator code works once (reusing one answers 400 `invalid_code` on the
    account routes and 401 at sign-in). Turning 2-step verification on signs out the account's other devices, and organisation admins see linked farms only
    once it is on. A sign-in from a new browser or device creates a security notification and, when the address is verified, an email.
+10. **Reverse proxy read timeout.** The soil card read (`POST /api/v1/soil-tests/read-card`) can run for up to about 110 seconds. A reverse proxy in front of the API
+   needs a read timeout of at least 150 seconds for this route, or farmers see a failure while the server is still working.
 
 ## Deliberate limitations (read before launch)
 

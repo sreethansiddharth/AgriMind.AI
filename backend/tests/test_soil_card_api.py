@@ -154,3 +154,16 @@ def test_odd_lab_name_does_not_crash_the_response(monkeypatch):
     api = make_user("card11@example.com")
     r = _read(api, create_farm(api)["id"])
     assert r.status_code == 200 and r.json()["lab_name"] is None
+
+
+def test_busy_reader_gives_503_with_its_own_text(monkeypatch):
+    from app.ai.soil_card import SoilCardBusy
+
+    def busy(b):
+        raise SoilCardBusy("busy")
+
+    monkeypatch.setattr(environment, "read_card", busy)
+    api = make_user("card20@example.com")
+    r = _read(api, create_farm(api)["id"])
+    assert r.status_code == 503 and r.json()["error"]["code"] == "card_reader_unavailable"
+    assert r.json()["error"]["message"] == "The reader is busy, please try again in a minute."

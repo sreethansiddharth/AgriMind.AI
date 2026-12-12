@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
-from app.ai.soil_card import SoilCardUnavailable, check_card, read_card
+from app.ai.soil_card import SoilCardBusy, SoilCardUnavailable, check_card, read_card
 from app.core import events
 from app.core.config import get_settings
 from app.core.database import get_db, utcnow
@@ -568,6 +568,8 @@ def read_soil_card(farm_id: uuid.UUID = Form(...), photo: UploadFile = File(...)
     storage.clean_image(raw, 2048).save(out, format="JPEG", quality=90)
     try:
         reply = read_card(out.getvalue())
+    except SoilCardBusy:
+        raise AppError(503, "card_reader_unavailable", "The reader is busy, please try again in a minute.")
     except SoilCardUnavailable:
         raise AppError(503, "card_reader_unavailable",
                        "Reading from a photo is not available right now. Please type the values.")
