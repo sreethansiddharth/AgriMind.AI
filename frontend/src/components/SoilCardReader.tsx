@@ -1,6 +1,6 @@
 import { Camera } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { api, errorMessage } from "../lib/api";
+import { ApiError, api, errorMessage } from "../lib/api";
 import { Button, Notice } from "./ui";
 
 export type CardResult = {
@@ -12,29 +12,44 @@ export type CardResult = {
   soil_texture: string | null;
 };
 
-const NOTICE_KEY = "am_soilcard_notice_seen";
+// Starts with the prefix of lib/kept.ts, which signing out clears, so the notice comes back for the next person.
+const NOTICE_KEY = "am_kept:soilcard_notice_seen";
 const seen = () => { try { return sessionStorage.getItem(NOTICE_KEY) === "1"; } catch { return false; } };
 const markSeen = () => { try { sessionStorage.setItem(NOTICE_KEY, "1"); } catch { /* blocked: asked again next time */ } };
 
 export const NO_VALUES_MESSAGE = "No values could be read. Take a straight, well-lit photo of the whole card, or type them.";
 
 // Reads a photographed soil health card. Nothing is saved: the page puts the numbers in the form for the farmer to check.
-export default function SoilCardReader({ farmId, onRead }: { farmId: string; onRead: (result: CardResult) => void }) {
+export default function SoilCardReader({ farmId, onRead, onStart, resetKey }: {
+  farmId: string; onRead: (result: CardResult) => void | { filled: number; typing: number };
+  /** Called when a photo is sent, so the page can tell what the farmer changes while waiting. */
+  onStart?: () => void;
+  /** A change here throws away a read in progress (for example after Save). */
+  resetKey?: number;
+}) {
   const inputId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [summary, setSummary] = useState<string | null>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState<{ tone: "error" | "info"; text: string } | null>(null);
   // Each read gets a number. Cancelling, changing farm or leaving the page moves the counter on, so a late answer is ignored.
   const current = useRef(0);
+  // The page's newest handler, not the one from when the photo was chosen.
+  const onReadRef = useRef(onRead); onReadRef.current = onRead;
+  const onStartRef = useRef(onStart); onStartRef.current = onStart;
 
   useEffect(() => {
     current.current += 1;
     setBusy(false);
     setMessage(null);
     setAsking(false);
+    setSummary(null);
     return () => { current.current += 1; };
-  }, [farmId]);
+  }, [farmId, resetKey]);
+
+  useEffect(() => { if (summary) summaryRef.current?.focus(); }, [summary]);
 
   const choose = () => {
     setMessage(null);
@@ -46,6 +61,8 @@ export default function SoilCardReader({ farmId, onRead }: { farmId: string; onR
     const mine = ++current.current;
     setBusy(true);
     setMessage(null);
+    setSummary(null);
+    onStartRef.current?.();
     try {
       const form = new FormData();
       form.append("farm_id", farmId);
@@ -56,12 +73,14 @@ export default function SoilCardReader({ farmId, onRead }: { farmId: string; onR
       if (!out.is_soil_card || (Object.keys(out.values ?? {}).length === 0 && Object.keys(out.flags ?? {}).length === 0)) {
         setMessage({ tone: "info", text: NO_VALUES_MESSAGE });
       } else {
-        onRead(out);
-        if (Object.keys(out.values ?? {}).length === 0) setMessage({ tone: "info", text: "Nothing could be used from the photo. Please type the values." });
+        const counts = onReadRef.current(out);
+        const filled = counts ? counts.filled : Object.keys(out.values ?? {}).length;
+        const typing = counts ? counts.typing : Object.keys(out.flags ?? {}).filter((k) => out.values?.[k] === undefined).length;
+        setSummary(`${filled} value${filled === 1 ? "" : "s"} filled from the photo, check each one against your card; ${typing} need${typing === 1 ? "s" : ""} typing.`);
       }
     } catch (e) {
       if (mine !== current.current) return;
-      setMessage({ tone: "error", text: errorMessage(e) });
+      setMessage({ tone: "error", text: e instanceof ApiError && e.status === 429 ? "You have read 10 cards in the last hour. Please type the values or try again later." : errorMessage(e) });
     } finally {
       if (mine === current.current) setBusy(false);
     }
@@ -80,7 +99,10 @@ export default function SoilCardReader({ farmId, onRead }: { farmId: string; onR
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (file) void read(file);
+          if (!file) return;
+          // The notice must be accepted first, even if this input was reached some other way.
+          if (!seen()) { setAsking(true); return; }
+          void read(file);
         }} />
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" variant="secondary" onClick={choose} disabled={busy || asking}>
@@ -103,6 +125,7 @@ export default function SoilCardReader({ farmId, onRead }: { farmId: string; onR
           <Button type="button" variant="secondary" onClick={cancel}>Cancel reading</Button>
         </div>
       )}
+      {summary && <div ref={summaryRef} tabIndex={-1} role="status" aria-live="polite" className="rounded-lg border border-leaf-300 bg-white p-3 text-sm font-semibold text-leaf-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500">{summary}</div>}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
     </div>
   );

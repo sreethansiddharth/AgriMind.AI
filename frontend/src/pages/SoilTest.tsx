@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FlaskConical, Sparkles, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useKept } from "../lib/kept";
 import { Link } from "react-router-dom";
 import SoilCardReader, { type CardResult } from "../components/SoilCardReader";
@@ -32,9 +32,9 @@ const GROUPS: { title: string; hint?: string; fields: [string, string, string, s
   ] },
 ];
 const ALL_KEYS = GROUPS.flatMap((g) => g.fields.map((f) => f[0]));
-type Mark = { reason?: string; typed?: string; dropped?: boolean };
+type Mark = { reason?: string; typed?: string; dropped?: boolean; kept?: boolean };
 const FROM_PHOTO = "From photo, check";
-const markText = (m?: Mark) => m ? `${m.dropped ? `Not filled in, please type it: ${m.reason}` : m.reason ? `${FROM_PHOTO}: ${m.reason}` : FROM_PHOTO}${m.typed ? ` (you had typed ${m.typed})` : ""}` : "";
+const markText = (m?: Mark) => m ? `${m.dropped ? (m.kept ? `Not read from the photo; your typed value is kept: ${m.reason}` : `Not filled in, please type it: ${m.reason}`) : m.reason ? `${FROM_PHOTO}: ${m.reason}` : FROM_PHOTO}${m.typed ? ` (you had typed ${m.typed})` : ""}` : "";
 const tone = (i: { parameter: string; rating: string }) =>
   ["low", "deficient", "strongly_acidic", "strongly_alkaline", "caution"].includes(i.rating) || (i.parameter.startsWith("Electrical") && i.rating === "high") ? "amber" : "green";
 
@@ -62,32 +62,62 @@ export default function SoilTest() {
   const [saved, setSaved] = useState(false);
   // Boxes filled from a card photo, until the farmer edits them: key -> why it needs a second look, or what was typed before.
   const [marks, setMarks] = useKept<Record<string, Mark>>("soil.marks", {});
-  const setBox = (k: string, v: string) => { setF({ ...f, [k]: v }); if (marks[k]) { const { [k]: _gone, ...rest } = marks; setMarks(rest); } };
-  const fromCard = (r: CardResult) => {
-    const next: Record<string, string> = { ...f, source: "soil_health_card" };
+  const filled = ALL_KEYS.filter((k) => f[k] !== undefined && f[k] !== "").length;
+  // The newest form and marks, for a photo read that finishes later. `touched` holds boxes the farmer changed since the read began: they win.
+  const fRef = useRef(f); fRef.current = f;
+  const marksRef = useRef(marks); marksRef.current = marks;
+  const touched = useRef<Set<string>>(new Set());
+  const [epoch, setEpoch] = useState(0);  // moves on when a running read must be thrown away (Save, another field)
+  const setBox = (k: string, v: string) => {
+    touched.current.add(k);
+    setF({ ...fRef.current, [k]: v });
+    if (marksRef.current[k]) { const { [k]: _gone, ...rest } = marksRef.current; setMarks(rest); }
+  };
+  const fromCard = (r: CardResult): { filled: number; typing: number } => {
+    const cur = fRef.current, cm = marksRef.current, skip = touched.current;
+    const next: Record<string, string> = { ...cur };
+    if (!skip.has("source")) next.source = "soil_health_card";
     const nm: Record<string, Mark> = {};
     ALL_KEYS.forEach((k) => {
-      const had = f[k] !== undefined && f[k] !== "" ? f[k] : undefined;
+      if (skip.has(k)) return;
+      const had = cur[k] !== undefined && cur[k] !== "" ? cur[k] : undefined;
+      const typedBefore = had !== undefined && (!cm[k] || cm[k].kept) ? had : undefined;  // only what the farmer typed, never an earlier photo value
       if (r.values[k] !== undefined) {
-        const v = String(r.values[k]);
-        next[k] = v;
-        nm[k] = { reason: r.flags[k], typed: had !== undefined && Number(had) !== r.values[k] ? had : undefined };
-      } else if (r.flags[k]) {
-        nm[k] = { reason: r.flags[k], dropped: true };
+        next[k] = String(r.values[k]);
+        nm[k] = { reason: r.flags[k], typed: typedBefore !== undefined && Number(typedBefore) !== r.values[k] ? typedBefore : undefined };
+      } else if (r.flags[k] && !(cm[k] && !cm[k].dropped)) {
+        nm[k] = { reason: r.flags[k], dropped: true, kept: typedBefore !== undefined };
       }
     });
-    if (r.sample_date && /^\d{4}-\d{2}-\d{2}$/.test(r.sample_date) && r.sample_date <= today()) { next.sample_date = r.sample_date; nm.sample_date = {}; }
-    if (r.lab_name) { nm.lab_name = { typed: f.lab_name && f.lab_name !== r.lab_name ? f.lab_name : undefined }; next.lab_name = r.lab_name; }
-    if (r.soil_texture && opts.soils.some((o: any) => (typeof o === "string" ? o : o.value) === r.soil_texture)) { next.soil_texture = r.soil_texture; nm.soil_texture = {}; }
+    if (!skip.has("sample_date") && r.sample_date && /^\d{4}-\d{2}-\d{2}$/.test(r.sample_date) && r.sample_date <= today()) { next.sample_date = r.sample_date; nm.sample_date = {}; }
+    if (!skip.has("lab_name") && r.lab_name) {
+      nm.lab_name = { typed: cur.lab_name && !cm.lab_name && cur.lab_name !== r.lab_name ? cur.lab_name : undefined };
+      next.lab_name = r.lab_name;
+    }
+    if (!skip.has("soil_texture") && r.soil_texture && opts.soils.some((o: any) => (typeof o === "string" ? o : o.value) === r.soil_texture)) { next.soil_texture = r.soil_texture; nm.soil_texture = {}; }
     setF(next);
-    setMarks(nm);
+    setMarks({ ...cm, ...nm });
     setSaved(false);
+    const marked = ALL_KEYS.filter((k) => nm[k]);
+    return { filled: marked.filter((k) => !nm[k].dropped).length, typing: marked.filter((k) => nm[k].dropped && !nm[k].kept).length };
   };
-  const filled = ALL_KEYS.filter((k) => f[k] !== undefined && f[k] !== "").length;
-
+  // Another farm: what came from the photo goes with its marks, so no unmarked photo value stays. Typed values stay.
+  const dropPhotoValues = () => {
+    const cm = marksRef.current;
+    const next: Record<string, string> = { ...fRef.current };
+    Object.entries(cm).forEach(([k, m]) => {
+      if (m.dropped) return;
+      if (k === "sample_date") next[k] = today();
+      else next[k] = "";
+    });
+    setF(next);
+    setMarks({});
+    touched.current = new Set();
+  };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setSaved(false);
+    setEpoch((n) => n + 1);
     save.run(async () => {
       let fid: string = field?.id;
       if (!fid) {
@@ -116,9 +146,9 @@ export default function SoilTest() {
         <>
           <Card>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Select label="Farm" value={farmRow?.id ?? ""} onChange={(e) => { setFarmId(e.target.value); setFieldId(""); setSaved(false); setMarks({}); }}
+              <Select label="Farm" value={farmRow?.id ?? ""} onChange={(e) => { dropPhotoValues(); setFarmId(e.target.value); setFieldId(""); setSaved(false); }}
                 options={farms.data.items.map((x: any) => ({ value: x.id, label: x.name }))} />
-              {fields.length > 0 && <Select label="Field" value={field?.id ?? ""} onChange={(e) => { setFieldId(e.target.value); setSaved(false); }} options={fields.map((x: any) => ({ value: x.id, label: x.name }))} />}
+              {fields.length > 0 && <Select label="Field" value={field?.id ?? ""} onChange={(e) => { setFieldId(e.target.value); setSaved(false); setEpoch((n) => n + 1); }} options={fields.map((x: any) => ({ value: x.id, label: x.name }))} />}
             </div>
             {farm.data && fields.length === 0 && <p className="mt-3 text-sm text-gray-600">This farm has no fields yet. Your result will be saved under a field called “Whole farm”, which is created for you when you save.</p>}
           </Card>
@@ -126,7 +156,7 @@ export default function SoilTest() {
           {farm.data && canEdit && (
             <Card title={`Add a soil test result${field ? ` for ${field.name}` : ""}`} actions={<Badge tone="blue">{filled} value{filled === 1 ? "" : "s"} entered</Badge>}>
               <form onSubmit={submit} className="space-y-5">
-                {farmRow && <SoilCardReader farmId={farmRow.id} onRead={fromCard} />}
+                {farmRow && <SoilCardReader farmId={farmRow.id} resetKey={epoch} onStart={() => { touched.current = new Set(); }} onRead={fromCard} />}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Input label="Date the sample was taken" type="date" max={today()} value={f.sample_date} onChange={(e) => setBox("sample_date", e.target.value)} required hint={marks.sample_date ? <MarkNote m={marks.sample_date} /> : undefined} className={marks.sample_date ? MARK_CLS : undefined} />
                   <Input label="Laboratory (optional)" value={f.lab_name} onChange={(e) => setBox("lab_name", e.target.value)} hint={marks.lab_name ? <MarkNote m={marks.lab_name} /> : undefined} className={marks.lab_name ? MARK_CLS : undefined} />
@@ -142,7 +172,7 @@ export default function SoilTest() {
                     <div className="grid gap-3 sm:grid-cols-3">
                       {g.fields.map(([k, l, unit, hint]) => (
                         <Input key={k} label={`${l}${unit ? ` (${unit})` : ""}`} type="number" step="any" min="0" inputMode="decimal" value={f[k] ?? ""} onChange={(e) => setBox(k, e.target.value)}
-                          hint={<>{marks[k] && <MarkNote m={marks[k]} />}{hint}</>} className={marks[k] ? (marks[k].reason ? FLAG_CLS : MARK_CLS) : undefined} />
+                          hint={<>{marks[k] && <MarkNote m={marks[k]} />}{hint}</>} aria-invalid={marks[k]?.reason ? true : undefined} className={marks[k] ? (marks[k].reason ? FLAG_CLS : MARK_CLS) : undefined} />
                       ))}
                     </div>
                   </fieldset>

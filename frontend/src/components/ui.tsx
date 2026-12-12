@@ -35,14 +35,14 @@ export function Field({ label, hint, children, id }: { label: string; hint?: Rea
     <div className="space-y-1">
       <label htmlFor={id} className="block text-sm font-medium text-gray-800">{label}</label>
       {children}
-      {hint && <p className="text-xs text-gray-500">{hint}</p>}
+      {hint && <p id={id ? `${id}-hint` : undefined} className="text-xs text-gray-500">{hint}</p>}
     </div>
   );
 }
 
 export function Input({ label, hint, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: ReactNode }) {
   const id = useId();
-  return <Field label={label} hint={hint} id={id}><input id={id} {...rest} className={cx(inputCls, rest.className)} /></Field>;
+  return <Field label={label} hint={hint} id={id}><input id={id} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} className={cx(inputCls, rest.className)} /></Field>;
 }
 
 export function Textarea({ label, hint, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: ReactNode }) {
@@ -56,7 +56,7 @@ export function Select({ label, hint, options, placeholder, ...rest }: SelectHTM
   const id = useId();
   return (
     <Field label={label} hint={hint} id={id}>
-      <select id={id} {...rest} className={cx(inputCls, rest.className)}>
+      <select id={id} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} className={cx(inputCls, rest.className)}>
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => typeof o === "string"
           ? <option key={o} value={o}>{o}</option>
