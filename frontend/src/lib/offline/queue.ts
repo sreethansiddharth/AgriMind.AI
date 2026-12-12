@@ -14,7 +14,7 @@ import { useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorMessage } from "../api";
 import { notify } from "../toast";
-import { activeAccount, onAccountChange, signOutPendingFast as signOutPending } from "./persist";
+import { activeAccount, clearSavedData, onAccountChange, signOutPendingFast as signOutPending } from "./persist";
 import { isOnline, onBackOnline } from "./status";
 import * as store from "./store";
 
@@ -47,6 +47,8 @@ export type QueueItem<K extends QueueKind = QueueKind> = {
   analysisTried?: boolean;      // plant_case: the last step was sent at least once
   attempts: number;
   retryAt?: number;             // not before this time (429, 5xx)
+  rejectedAt?: number;          // when it was rejected (rejected rows expire after 30 days)
+  capped?: boolean;             // rejected only because the server kept failing: "Send now" tries it again
   createdAt: number;
 };
 
@@ -61,6 +63,14 @@ const LEASE_KEY = "queueLease";
 const LEASE_MS = 30_000;
 const RETRY_BASE_MS = 15_000;
 const RETRY_MAX_MS = 5 * 60_000;
+const NET_BASE_MS = 30_000;          // no connection / storage trouble: 30 s, doubling to 10 min
+const NET_MAX_MS = 10 * 60_000;
+const RETRY_AFTER_MAX_S = 3600;
+const MAX_SERVER_FAILURES = 10;      // 5xx answers for one item, then it is rejected (Send now tries again)
+const MAX_ITEMS = 50;
+const MAX_PHOTO_TOTAL = 200 * 1024 * 1024;
+const REJECTED_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const TOO_MANY_FAILURES = "The server could not take this yet. You can try Send now again, or discard it.";
 const ROOM_MARGIN = 2 * 1024 * 1024;
 const KINDS: readonly string[] = ["task_done", "irrigation", "finance", "soil_test", "plant_case"];
 
@@ -80,7 +90,8 @@ export const plantKeys = (key: string) => ({
 
 // ---------------------------------------------------------------- memory copy for the screens
 
-type View = { items: QueueItem[]; count: number; sendNow: () => Promise<void>; discard: (id: string) => Promise<void> };
+/** waiting = waiting or being sent, rejected = not accepted by the server (needs the person), count = both (everything unsent). */
+type View = { items: QueueItem[]; waiting: number; rejected: number; count: number; sendNow: () => Promise<void>; discard: (id: string) => Promise<void> };
 let items: QueueItem[] = [];
 let view: View = makeView();
 const listeners = new Set<() => void>();
@@ -91,7 +102,8 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let retryDue = 0;
 
 function makeView(): View {
-  return { items, count: items.length, sendNow, discard };
+  const rejected = items.filter((i) => i.status === "rejected").length;
+  return { items, waiting: items.length - rejected, rejected, count: items.length, sendNow, discard };
 }
 
 function setItems(next: QueueItem[]) {
@@ -114,8 +126,19 @@ function valid(v: unknown, user: string): v is QueueItem {
 
 async function readItems(user: string): Promise<QueueItem[]> {
   const rows = await store.list<QueueItem>("queue", `${user}:`);
-  return rows.map((r) => r.value).filter((v): v is QueueItem => valid(v, user))
-    .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  const now = Date.now();
+  const keep: QueueItem[] = [];
+  const doomed: string[] = [];
+  for (const r of rows) {
+    const v = r.value;
+    // unreadable rows and rejected rows older than 30 days are removed
+    if (!valid(v, user) || (v.status === "rejected" && now - (v.rejectedAt ?? v.createdAt) > REJECTED_KEEP_MS)) doomed.push(r.key);
+    else keep.push(v);
+  }
+  if (doomed.length && activeAccount() === user) {
+    for (const k of doomed) void store.del("queue", k).catch(() => undefined);
+  }
+  return keep.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
 }
 
 /** Reads the signed-in account's rows again. Never throws. */
@@ -190,6 +213,13 @@ export async function enqueue<K extends QueueKind>(kind: K, payload: QueuePayloa
   };
   const key = rowKey(user, item.id);
   try {
+    const existing = await readItems(user);
+    if (existing.length >= MAX_ITEMS) throw new QueueError(`${MAX_ITEMS} changes are already waiting on this phone. Send or discard some before adding more.`);
+    if (kind === "plant_case") {
+      const have = existing.reduce((n, i) => n + (i.kind === "plant_case" ? ((i.payload as QueuePayload["plant_case"]).photos ?? []).reduce((m, p) => m + (p.blob?.size ?? 0), 0) : 0), 0);
+      const add = (payload as QueuePayload["plant_case"]).photos.reduce((n, p) => n + p.blob.size, 0);
+      if (have + add > MAX_PHOTO_TOTAL) throw new QueueError("The photos waiting on this phone already take 200 MB. Send or discard some before adding more.");
+    }
     // another tab may have signed somebody else in: nothing is written for an account that is no longer the one on the phone
     if ((await store.get<string>("meta", "lastAccount")) !== user) throw new QueueError("Sign in again to keep entries on this phone.");
     await store.put("queue", key, item);
@@ -249,23 +279,23 @@ async function withLease<T>(work: () => Promise<T>): Promise<T | undefined> {
 type Locked<T> = { ran: true; value: T } | { ran: false };
 
 async function exclusively<T>(work: () => Promise<T>): Promise<Locked<T>> {
-  try {
-    const locks = (navigator as Navigator & { locks?: LockManager }).locks;
-    if (locks?.request) {
-      return await locks.request(LOCK_NAME, { ifAvailable: true }, async (lock) => (lock ? { ran: true as const, value: await work() } : { ran: false as const }));
-    }
-  } catch { /* fall back to the lease */ }
+  const locks = (navigator as Navigator & { locks?: LockManager }).locks;
+  if (locks?.request) {
+    // Web Locks exist: they are the only turn-taker, and an error from `work` is never answered by trying the lease
+    return locks.request(LOCK_NAME, { ifAvailable: true }, async (lock) => (lock ? { ran: true as const, value: await work() } : { ran: false as const }));
+  }
   const out = await withLease(async () => ({ ran: true as const, value: await work() }));
   return out ?? { ran: false };
 }
 
 // ---------------------------------------------------------------- sending
 
-type Outcome = "done" | "rejected" | "retry" | "network" | "auth" | "gone";
+type Outcome = "done" | "rejected" | "retry" | "limited" | "network" | "auth" | "gone" | "storage";
 
 class Gone extends Error {}
 
-/** Changes a stored row; false when the row is gone (discarded, or wiped by a sign-out): then nothing is written. */
+/** Changes a stored row. Throws Gone when the row is gone (discarded, or wiped by a sign-out): then nothing is written.
+ *  Any other error is a storage error. */
 async function patch(item: QueueItem, change: Partial<QueueItem>): Promise<void> {
   const ok = await store.modify<QueueItem>("queue", rowKey(item.userId, item.id), (old) => (old ? { ...old, ...change } : store.SKIP));
   if (!ok) throw new Gone();
@@ -273,9 +303,13 @@ async function patch(item: QueueItem, change: Partial<QueueItem>): Promise<void>
 }
 
 const retryDelay = (attempts: number) => Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.max(0, attempts - 1));
+const backoff = (failures: number) => Math.min(NET_MAX_MS, NET_BASE_MS * 2 ** Math.max(0, failures - 1));
+const slowDown = new Map<QueueKind, number>();   // kinds the server told us to slow down for, until when (a 429 holds every item of that kind)
+let netFailures = 0;       // runs that ended without reaching the server
+let storageFailures = 0;   // runs that ended because the phone's storage failed
 
 function isRetryLater(e: ApiError): boolean {
-  return e.status === 429 || e.status === 408 || e.status === 425 || e.status >= 500 || (e.status === 403 && e.code === "csrf_failed");
+  return e.status === 408 || e.status === 425 || (e.status === 403 && e.code === "csrf_failed");
 }
 
 async function runItem(item: QueueItem): Promise<void> {
@@ -337,28 +371,43 @@ async function runItem(item: QueueItem): Promise<void> {
 async function sendItem(item: QueueItem): Promise<Outcome> {
   try {
     await patch(item, { status: "sending", error: undefined });
-  } catch {
-    return "gone";
+  } catch (e) {
+    return e instanceof Gone ? "gone" : "storage";   // a missing row is skipped; a storage error stops the run (no loop)
   }
   try {
     await runItem(item);
   } catch (e) {
     try {
       if (e instanceof Gone) return "gone";
-      if (!(e instanceof ApiError)) {
-        await patch(item, { status: "waiting", attempts: item.attempts + 1, retryAt: Date.now() + retryDelay(item.attempts + 1) });
-        return "retry";
+      if (!(e instanceof ApiError)) {   // a storage error inside the steps
+        await patch(item, { status: "waiting" });
+        return "storage";
       }
       if (e.status === 0) { await patch(item, { status: "waiting" }); return "network"; }
       if (e.status === 401) { await patch(item, { status: "waiting" }); return "auth"; }
-      if (isRetryLater(e)) {
-        await patch(item, { status: "waiting", attempts: item.attempts + 1, retryAt: Date.now() + retryDelay(item.attempts + 1) });
+      if (e.status === 429) {   // the server asked us to slow down: honour Retry-After, and no more of this kind in this run
+        const wait = Math.min(RETRY_AFTER_MAX_S, Math.max(1, e.retryAfter ?? RETRY_BASE_MS / 1000));
+        slowDown.set(item.kind, Date.now() + wait * 1000);
+        await patch(item, { status: "waiting", retryAt: Date.now() + wait * 1000 });
+        return "limited";
+      }
+      if (e.status >= 500) {
+        const attempts = item.attempts + 1;
+        if (attempts >= MAX_SERVER_FAILURES) {
+          await patch(item, { status: "rejected", error: TOO_MANY_FAILURES, attempts, capped: true, rejectedAt: Date.now(), retryAt: undefined });
+          return "rejected";
+        }
+        await patch(item, { status: "waiting", attempts, retryAt: Date.now() + retryDelay(attempts) });
         return "retry";
       }
-      await patch(item, { status: "rejected", error: errorMessage(e) });
+      if (isRetryLater(e)) {
+        await patch(item, { status: "waiting", retryAt: Date.now() + RETRY_BASE_MS });
+        return "retry";
+      }
+      await patch(item, { status: "rejected", error: errorMessage(e), rejectedAt: Date.now() });
       return "rejected";
-    } catch {
-      return "gone";   // the row was removed meanwhile, or storage failed: the next start puts it right
+    } catch (inner) {
+      return inner instanceof Gone ? "gone" : "storage";
     }
   }
   try { await store.del("queue", rowKey(item.userId, item.id)); } catch { /* it is sent: a leftover row is resent with the same keys, which is harmless */ }
@@ -381,29 +430,55 @@ async function runFlush(): Promise<void> {
   if (!turn.ran) scheduleRetry(10_000);   // another tab is sending: look again soon in case it ended before our items were added
 }
 
+/** Is the server's session really this account? The cookie is shared by every tab and may belong to somebody else by now. */
+async function confirmAccount(user: string): Promise<"same" | "other" | "network" | "auth"> {
+  try {
+    const who = await api<{ id?: unknown }>("/auth/me", { toast: false });
+    if (!who || typeof who.id !== "string") return "network";
+    if (who.id === user) return "same";
+  } catch (e) {
+    return e instanceof ApiError && e.status === 401 ? "auth" : "network";
+  }
+  // Somebody else is signed in on this phone: nothing of this account is sent. Everything saved goes, as after a sign-out.
+  await clearSavedData();
+  try { qc?.clear(); } catch { /* the reload below drops the memory anyway */ }
+  try { window.location.reload(); } catch { /* the next start shows the right account */ }
+  return "other";
+}
+
 async function sendAll(user: string): Promise<void> {
   let sent = 0;
   const rejected: QueueItem[] = [];
-  let stoppedBy: Outcome | null = null;
+  let stoppedBy: Outcome | "other" | null = null;
   try {
     // we hold the turn, so nobody else is sending: a "sending" row is the leftover of a closed app
-    for (const row of await readItems(user)) if (row.status === "sending") await store.modify<QueueItem>("queue", rowKey(user, row.id), (o) => (o ? { ...o, status: "waiting" } : store.SKIP)).catch(() => false);
+    for (const row of await readItems(user)) {
+      if (row.status === "sending") await store.modify<QueueItem>("queue", rowKey(user, row.id), (o) => (o ? { ...o, status: "waiting" } : store.SKIP));
+    }
     for (;;) {
       if (activeAccount() !== user || (navigator.onLine === false) || signOutPending()) break;
       const now = Date.now();
-      const next = (await readItems(user)).find((i) => i.status === "waiting" && (i.retryAt ?? 0) <= now);
+      const next = (await readItems(user)).find((i) => i.status === "waiting" && (i.retryAt ?? 0) <= now && (slowDown.get(i.kind) ?? 0) <= now);
       if (!next) break;
+      const who = await confirmAccount(user);   // before every item: never send under another account's session
+      if (who !== "same") { stoppedBy = who === "other" ? "other" : who; break; }
+      if (activeAccount() !== user) break;
       const out = await sendItem(next);
       changed();
+      if (out !== "network" && out !== "storage" && out !== "gone") netFailures = 0;
       if (out === "done") sent++;
       else if (out === "rejected") rejected.push(next);
-      else if (out === "network" || out === "auth") { stoppedBy = out; break; }
+      else if (out === "limited") netFailures = 0;
+      else if (out === "network" || out === "auth" || out === "storage") { stoppedBy = out; break; }
       else if (out === "gone") { if (activeAccount() !== user) break; }
     }
   } catch {
-    // storage failed: items stay where they are
+    stoppedBy = "storage";   // reading or resetting rows failed: stop, try again later (backoff)
   }
   changed();
+  if (stoppedBy === "other") return;   // everything was wiped and the page reloads
+  if (stoppedBy === "storage") storageFailures++; else storageFailures = 0;
+  if (stoppedBy === "network") netFailures++;
   if (activeAccount() === user) {
     if (sent > 0) {
       notify({ tone: "success", key: "queue-sent", title: `${sent} waiting ${sent === 1 ? "change was" : "changes were"} sent` });
@@ -417,12 +492,13 @@ async function sendAll(user: string): Promise<void> {
     }
     // anything still waiting is tried again later
     try {
-      const waiting = (await readItems(user)).filter((i) => i.status === "waiting");
-      if (waiting.length) {
-        const due = Math.min(...waiting.map((i) => i.retryAt ?? Date.now() + (stoppedBy === "network" ? 30_000 : stoppedBy === "auth" ? 60_000 : 0)));
-        if (stoppedBy !== "auth" || due > Date.now()) scheduleRetry(Math.max(2_000, due - Date.now()));
+      if (stoppedBy === "storage") scheduleRetry(backoff(storageFailures));
+      else if (stoppedBy === "network") scheduleRetry(backoff(netFailures));
+      else if (stoppedBy !== "auth") {
+        const waiting = (await readItems(user)).filter((i) => i.status === "waiting" && i.retryAt);
+        if (waiting.length) scheduleRetry(Math.max(2_000, Math.min(...waiting.map((i) => i.retryAt as number)) - Date.now()));
       }
-    } catch { /* the next trigger will do */ }
+    } catch { scheduleRetry(backoff(++storageFailures)); }
   }
 }
 
@@ -434,7 +510,8 @@ function scheduleRetry(ms: number) {
   retryTimer = setTimeout(() => { retryTimer = undefined; retryDue = 0; void flush(); }, ms);
 }
 
-/** "Send now": tries every waiting item at once (also those that were told to wait), and says so when there is still no signal. */
+/** "Send now": tries every waiting item at once (also those told to wait or given up on after server errors), and says so when
+ *  there is still no signal. */
 export async function sendNow(): Promise<void> {
   const user = activeAccount();
   if (!user) return;
@@ -442,10 +519,17 @@ export async function sendNow(): Promise<void> {
     notify({ tone: "info", key: "queue-nosignal", title: "No signal yet", description: "Your changes are kept on this phone and will be sent when the signal returns." });
     return;
   }
+  netFailures = 0; storageFailures = 0; slowDown.clear();
   try {
     for (const row of await readItems(user)) {
-      if (row.status === "waiting" && row.retryAt) await store.modify<QueueItem>("queue", rowKey(user, row.id), (o) => (o ? { ...o, retryAt: undefined } : store.SKIP)).catch(() => false);
+      const revive = row.status === "rejected" && row.capped;
+      if ((row.status === "waiting" && (row.retryAt || row.attempts)) || revive) {
+        await store.modify<QueueItem>("queue", rowKey(user, row.id), (o) => (o
+          ? { ...o, status: "waiting", retryAt: undefined, attempts: 0, capped: false, error: o.capped ? undefined : o.error, rejectedAt: o.capped ? undefined : o.rejectedAt }
+          : store.SKIP)).catch(() => false);
+      }
     }
+    changed();
   } catch { /* blocked: flush still tries */ }
   await flush();
   if (!isOnline()) notify({ tone: "info", key: "queue-nosignal", title: "Could not reach the server", description: "Your changes are kept and will be sent when the signal returns." });

@@ -11,6 +11,8 @@ export class ApiError extends Error {
   status: number;
   code: string;
   details: Record<string, unknown>;
+  /** Seconds the server asked us to wait (Retry-After header or details.retry_after), when it did. */
+  retryAfter?: number;
   constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
     super(message);
     this.status = status;
@@ -148,7 +150,10 @@ async function request<T = any>(path: string, opts: Options = {}, retry = true):
     const err = data?.error;
     // the session itself is gone (not a wrong password): the saved copy of this account's data must not stay on the phone
     if (res.status === 401 && SESSION_ERROR_CODES.has(err?.code) && !path.startsWith("/auth/login")) sessionEnded();
-    throw new ApiError(res.status, err?.code ?? "error", err?.message ?? "Something went wrong. Please try again.", err?.details ?? {});
+    const failure = new ApiError(res.status, err?.code ?? "error", err?.message ?? "Something went wrong. Please try again.", err?.details ?? {});
+    const wait = Number(res.headers.get("retry-after") ?? failure.details.retry_after);
+    if (Number.isFinite(wait) && wait >= 0) failure.retryAfter = wait;
+    throw failure;
   }
   if (res.status === 204) return undefined as T;
   const ctype = res.headers.get("content-type") ?? "";
