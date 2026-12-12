@@ -403,6 +403,7 @@ export function LegalPage({ kind }: { kind: "terms" | "privacy" }) {
           <li>Location, camera, microphone, marketing and research uses need separate consent, which you can change at any time in Account → Privacy.</li>
           <li>Your photos are not used to train AI models unless you allow it.</li>
           <li>We never sell identifiable farm data.</li>
+          <li>If you choose to read a soil health card from a photo, the photo, which shows your name and address, is sent to Google's Gemini to read the numbers. This app does not keep it.</li>
           <li>You can export or delete your data from Account → Privacy. Tax invoices are kept for the period the law requires.</li>
         </ul>
       ) : (

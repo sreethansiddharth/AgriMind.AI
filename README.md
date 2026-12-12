@@ -198,6 +198,30 @@ Mn, Cu, B and the soil type. Results can be deleted. The Crop Advisor uses the f
 - The pH ranges and salt thresholds are approximate values written from general agronomy knowledge (FAO-style), not downloaded; the effect on
   ranking is covered by unit tests but has **not** been benchmarked against real yields.
 
+### Soil card photo
+
+**Use:** on the Soil Test page choose a field, press **Read from photo** and take or choose a picture of the whole soil health card. Before the first use in a
+session the page says the photo goes to Google. The boxes below then fill in; every filled box is marked **From photo, check**. Check each against the card,
+fix what is wrong and press Save. Nothing is saved until you press Save.
+
+**Needs** `AGRIMIND_GEMINI_API_KEY`. Without it (or when Gemini is down or out of quota) the page says reading is not available and typing the values still works.
+
+**Checked in code** (`backend/app/ai/soil_card.py`): a photo that is not a soil card gives no values; only the known keys are kept; each value must be inside a
+plausible range and use an accepted unit (a different unit is dropped); phosphorus or potassium given as an oxide (P2O5, K2O) is dropped; a value that
+contradicts the word printed beside it (for example "Low" beside a high number) is flagged; the sample date must be from 2000 up to today; the soil type
+must be one the app knows. The model is told never to return name, address, phone or ID numbers, and the code keeps only the known keys.
+
+**Not checked:** the model can misread a digit so that the number stays in range and agrees with the printed word. Nothing in code can catch that, which is
+why every filled box is marked for checking. Oxide detection depends on what the model reports: a plain kg/ha figure that the model labels "unsure" is kept.
+
+**Privacy:** the app does not store or log the photo, the model's reply or the values (logs carry status codes and error class names only). The upload
+framework may hold a photo over 1 MB in a temporary file for the length of the request. Google receives the photo, which shows the farmer's name and address.
+
+**Limits:** 10 reads per hour per person (a rejected upload also counts). A read can take up to about 2 minutes; **Cancel reading** only stops waiting, it
+does not stop the request already sent.
+
+**Accuracy on real cards is not measured.** A test with 3 to 5 real cards (names covered) is still to be done; until then do not rely on the reading.
+
 ## Help & Experts directory
 
 Starts with 16 public institutions (state agricultural universities, ICAR institutes, the Kisan Call Centre number, the KVK and Soil Health Card portals):
