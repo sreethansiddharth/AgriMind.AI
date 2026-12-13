@@ -34,22 +34,30 @@ function csrfToken(): string | undefined {
     ?.split("=")[1];
 }
 
-/** ok: new cookies issued. rejected: the server said no (401/403): the session is really gone. unreachable: no answer, or a
- *  captive portal / server error: we do not know, so the session must be treated as still there. */
-type Refresh = "ok" | "rejected" | "unreachable";
+/** How long a request that must not hang (queued entries, forms, photo uploads) may take before it counts as no connection. */
+const TIMEOUT_MS = 60_000;
+const UPLOAD_TIMEOUT_MS = 180_000;
+
+/** ok: new cookies issued. rejected: the server said no (401/403): the session is really gone. unreachable: no answer.
+ *  failed: the server answered with something else (5xx). In the last two we do not know, so the session is treated as still there. */
+type Refresh = "ok" | "rejected" | "unreachable" | "failed";
 let refreshing: Promise<Refresh> | null = null;
 
 function refreshSession(): Promise<Refresh> {
   if (!refreshing) {
     const token = csrfToken();
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     refreshing = fetch(`${BASE}/auth/refresh`, {
       method: "POST",
       credentials: "include",
       headers: token ? { "X-CSRF-Token": token } : {},
+      signal: ctl.signal,
     })
-      .then((r): Refresh => (r.ok || r.status === 409 ? "ok" : r.status === 401 || r.status === 403 ? "rejected" : "unreachable"))
+      .then((r): Refresh => (r.ok || r.status === 409 ? "ok" : r.status === 401 || r.status === 403 ? "rejected" : "failed"))
       .catch((): Refresh => "unreachable")
       .finally(() => {
+        clearTimeout(timer);
         setTimeout(() => (refreshing = null), 0);
       });
   }
@@ -66,6 +74,8 @@ type Options = {
   toast?: false | { title: string; description?: string };
   /** Sent as the Idempotency-Key header: the server answers a repeated key with the first result instead of doing the work again. */
   idempotencyKey?: string;
+  /** Give up after this long and treat it as no connection. Requests with an idempotencyKey (safe to send again) have one anyway. */
+  timeoutMs?: number;
 };
 
 export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
@@ -105,6 +115,24 @@ function toastFailure(e: unknown, method: string, path: string, canWait = false)
 const NO_CONNECTION = "No connection. Check your internet and try again.";
 
 async function request<T = any>(path: string, opts: Options = {}, retry = true): Promise<T> {
+  const limit = opts.timeoutMs ?? (opts.idempotencyKey ? (opts.form ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS) : undefined);
+  const ctl = limit ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), limit) : undefined;
+  try {
+    return await exchange<T>(path, opts, retry, ctl?.signal);
+  } catch (e) {
+    // the time ran out, also while the answer was still coming in: the same as no connection (the key makes a resend safe)
+    if (ctl?.signal.aborted && !(e instanceof ApiError)) {
+      reportNetwork(false);
+      throw new ApiError(0, "network_error", NO_CONNECTION);
+    }
+    throw e;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function exchange<T>(path: string, opts: Options, retry: boolean, signal?: AbortSignal): Promise<T> {
   if (gate && !path.startsWith("/auth/logout")) await gate();
   const method = opts.method ?? (opts.body !== undefined || opts.form ? "POST" : "GET");
   const headers: Record<string, string> = { ...opts.headers };
@@ -127,7 +155,7 @@ async function request<T = any>(path: string, opts: Options = {}, retry = true):
   }
   let res: Response;
   try {
-    res = await fetch(url, { method, headers, body, credentials: "include" });
+    res = await fetch(url, { method, headers, body, credentials: "include", signal });
     reportNetwork(true);
   } catch {
     reportNetwork(false);
@@ -138,9 +166,9 @@ async function request<T = any>(path: string, opts: Options = {}, retry = true):
     if (data?.error?.code === "not_authenticated") {
       const refreshed = await refreshSession();
       if (refreshed === "ok") return request<T>(path, opts, false);
-      if (refreshed === "unreachable") {
-        // could not ask the server: that is a connection problem, not a signed-out session
-        reportNetwork(false);
+      if (refreshed === "unreachable" || refreshed === "failed") {
+        // could not ask the server: not a signed-out session. Only no answer at all means there is no connection.
+        if (refreshed === "unreachable") reportNetwork(false);
         throw new ApiError(0, "network_error", NO_CONNECTION);
       }
     }
@@ -169,7 +197,7 @@ async function request<T = any>(path: string, opts: Options = {}, retry = true):
     }
     return body as T;
   }
-  return (ctype.includes("application/json") ? res.json() : (res.blob() as unknown)) as Promise<T>;
+  return (ctype.includes("application/json") ? await res.json() : ((await res.blob()) as unknown)) as T;
 }
 
 export function errorMessage(e: unknown): string {

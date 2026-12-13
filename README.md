@@ -372,7 +372,9 @@ says you are offline. You cannot sign in offline: it works only for the account 
 
 - **Looking at what you have already opened:** Home, your farms and their tabs (including calendar, weather, irrigation, money and soil tests),
   crop lists, members, your plant cases and market prices. Only pages you opened while connected are there. Pages showing this saved copy say
-  "Saved on this phone, last updated …"; it can be out of date.
+  "Saved on this phone, last updated …"; it can be out of date. The note also appears when there seems to be a signal but refreshing fails, or
+  while something older than 10 minutes is still being fetched: the saved copy stays on screen. The weather card on Home says "now" only for an
+  answer a few minutes old, and otherwise "saved" with the time.
 - **Making five kinds of entry:** marking a task done, recording an irrigation, adding an expense or income, saving a soil test, and starting a
   new plant check with photos. The form must be reachable from saved information, so open it once with a signal first.
 
@@ -387,7 +389,10 @@ says you are offline. You cannot sign in offline: it works only for the account 
 
 ### How waiting entries are sent
 
-An entry is kept on the phone only when the server cannot be reached; if the server answers with an error, the form shows it as usual. A bar
+An entry is kept on the phone only when the server cannot be reached; if the server answers with an error, the form shows it as usual. When the
+app already knows it is offline the entry is kept at once. A request that gets no answer within about 60 seconds (3 minutes for a photo upload)
+counts as no connection. If the signal drops while a plant check is being sent from the form, the rest of it (the missing photos, then the
+analysis) waits in the same list and nothing already sent is sent again as new. A bar
 shows how many entries are waiting (also when you are back online), with **Send now** and a list that can be opened.
 
 Entries are sent when the app starts or you sign in, when the signal returns, on a retry timer and when you press **Send now**. **The app has to
@@ -405,8 +410,8 @@ its own key, so a resend after a lost answer does not make a second record. Mark
 - **Server busy or failing:** the entry waits and is tried again. After 10 server errors it is marked not accepted; **Send now** tries it again.
 - **Not accepted:** if the server refuses an entry (for example, the farm was removed), it stays in the list with the server's message. It is not
   sent again. Note what you need, discard it and enter it again.
-- **Discard** removes a waiting or rejected entry and its photos from the phone at once, without asking. If a plant check was partly sent, the
-  case already on the server stays there.
+- **Discard** asks first, then removes a waiting or rejected entry and its photos from the phone. It is switched off while the entry is being
+  sent. If a plant check was partly sent, the case already on the server stays there.
 
 ### What is stored, and for how long
 
@@ -414,8 +419,8 @@ Saved pages and waiting entries are in the browser's IndexedDB (`agrimind_offlin
 in the browser's cache, which never holds anything from `/api/`. The saved information includes your profile, farm members' details and
 plant cases, and the app does not encrypt it: lock the phone, and sign out on a shared one.
 
-- **Saved pages** are dropped 7 days after the app last saved them. Using the app, even offline, saves them again, so this means about 7 days
-  without use.
+- **Saved pages** are dropped 7 days after the server last confirmed who is signed in (the app was open with a signal). Using the app offline
+  does not start the 7 days again.
 - **Waiting entries** do not expire by age while you stay signed in. At most 50 can be on the phone (rejected ones count), with at most 200 MB of
   photos between them; a plant check takes up to 6 photos of up to 10 MB each.
 - **Rejected entries** are removed 30 days after they were rejected.
@@ -429,6 +434,8 @@ plant cases, and the app does not encrypt it: lock the phone, and sign out on a 
   again with a signal, which finishes the sign-out before anything else is requested.
 - **If the session expires**, saved pages are removed at once. Waiting entries are kept for 7 days for the same account: sign in within that time
   and they are sent. After that they are removed at the next sign-in.
+- **Other open tabs** follow at once, also without signal: after a sign-out they go to the sign-in page, and when a different account signs in
+  they reload.
 - **If a different account signs in** on the phone, the earlier account's saved pages and waiting entries are deleted without asking.
 
 ### Deploying
@@ -459,8 +466,8 @@ npm run preview    # open the address it prints, normally http://localhost:4173
 - No editing offline, and no AI offline.
 - **Nothing is sent while the app is closed.** Background Sync exists only in some browsers, and even there it only wakes an AgriMind window that
   is still open.
-- The server remembers an entry's key for 24 hours. If an entry reached the server but the answer was lost, and the phone only resends it more
-  than a day later, it can be recorded twice.
+- The server remembers an entry's key for 8 days. If an entry reached the server but the answer was lost, and the phone only resends it more
+  than 8 days later, it can be recorded twice.
 - Private windows and very old phones may get no offline saving: the browser has to support service workers and IndexedDB, and a private window
   keeps nothing once it is closed.
 - **Not tried on a real phone.** It has been checked only in a headless browser on a computer, and the frontend has no automated tests.

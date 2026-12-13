@@ -21,7 +21,7 @@ from app.core.errors import AppError
 from app.models import IdempotentRequest
 
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
-KEEP_FOR = timedelta(hours=24)
+KEEP_FOR = timedelta(days=8)   # the phone keeps an unsent entry for up to a week (lib/offline), plus a day of margin
 PURGE_EVERY_SECONDS = 600
 _last_purge = 0.0
 
@@ -32,7 +32,7 @@ def _find(db: DbSession, user_id, key: str) -> IdempotentRequest | None:
 
 
 def _purge_old(db: DbSession) -> None:
-    """Remove rows older than a day; looked at only now and then, not on every write."""
+    """Remove expired rows; looked at only now and then, not on every write."""
     global _last_purge
     now = time.monotonic()
     if _last_purge and now - _last_purge < PURGE_EVERY_SECONDS:

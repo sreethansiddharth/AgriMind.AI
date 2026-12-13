@@ -238,13 +238,31 @@ def test_photo_limit_retry_returns_the_stored_result():
     assert again.status_code == 201 and again.json() == first.json()
 
 
+def test_resend_days_later_still_gets_the_first_result():
+    """The phone keeps an unsent entry for up to a week: the key must outlive that."""
+    api = make_user("farmer@example.com")
+    farm, _ = _setup(api)
+    url, body, _ = _finance(farm)
+    first = api.post(url, json=body, headers=_hdr(_key()))
+    assert first.status_code == 201
+    db = database.SessionLocal()
+    db.query(IdempotentRequest).one().created_at = utcnow() - timedelta(days=7, hours=23)
+    db.commit()
+    db.close()
+    idem_mod._last_purge = 0.0
+    assert api.post(url, json=body, headers=_hdr(_key("other"))).status_code == 201  # runs the purge
+    again = api.post(url, json=body, headers=_hdr(_key()))
+    assert again.status_code == 201 and again.json() == first.json()
+    assert _count(FinanceRecord) == 2
+
+
 def test_expired_row_is_ignored_even_before_a_purge():
     api = make_user("farmer@example.com")
     farm, _ = _setup(api)
     url, body, _ = _finance(farm)
     assert api.post(url, json=body, headers=_hdr(_key())).status_code == 201
     db = database.SessionLocal()
-    db.query(IdempotentRequest).one().created_at = utcnow() - timedelta(hours=25)
+    db.query(IdempotentRequest).one().created_at = utcnow() - timedelta(days=8, hours=1)
     db.commit()
     db.close()
     idem_mod._last_purge = idem_mod.time.monotonic()  # no purge will run
@@ -259,7 +277,7 @@ def test_old_rows_are_removed():
     assert api.post(url, json=body, headers=_hdr(_key("old"))).status_code == 201
     db = database.SessionLocal()
     row = db.query(IdempotentRequest).one()
-    row.created_at = utcnow() - timedelta(hours=25)
+    row.created_at = utcnow() - timedelta(days=8, hours=1)
     db.commit()
     db.close()
     idem_mod._last_purge = 0.0

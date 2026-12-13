@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 import { useKept, useKeptFiles } from "../lib/kept";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { QueuedNote, SavedNote, WriteHint } from "../components/SavedNote";
-import { plantKeys, submitOrQueue } from "../lib/offline/queue";
+import { enqueue, plantKeys, sendPlantSteps, submitOrQueue, type PlantProgress } from "../lib/offline/queue";
 import { useOnline } from "../lib/offline/status";
 import { Badge, Button, Card, Checkbox, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Textarea, statusTone, useAction } from "../components/ui";
-import { api, errorMessage } from "../lib/api";
+import { api, ApiError, errorMessage } from "../lib/api";
 import { confirmToast } from "../lib/toast";
 import { useMe } from "../lib/auth";
 import { useI18n } from "../lib/i18n";
@@ -35,7 +35,7 @@ export function CaseList() {
         </Notice></div>
       )}
       <SavedNote query={q} />
-      {q.isLoading ? <Spinner /> : q.error ? <ErrorNotice error={q.error} /> : q.data.items.length === 0 ? (
+      {q.isLoading ? <Spinner /> : q.error && !q.data ? <ErrorNotice error={q.error} /> : q.data.items.length === 0 ? (
         <Empty title="No plant cases yet" icon={<Stethoscope className="h-10 w-10" />}>When a plant looks sick, start a check with 2–3 clear photos.</Empty>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -122,7 +122,7 @@ export function NewCase() {
   const qc = useQueryClient();
   const { data: me } = useMe();
   const farms = useQuery({ queryKey: ["farms"], queryFn: () => api("/farms") });
-  const crops = useQuery({ queryKey: ["crops"], queryFn: () => api("/crops"), staleTime: Infinity });
+  const crops = useQuery({ queryKey: ["crops"], queryFn: () => api("/crops"), staleTime: 24 * 60 * 60_000 });
   const [farmId, setFarmId] = useKept("plant.farmId", "");
   const farm = useQuery({ queryKey: ["farm", farmId], queryFn: () => api(`/farms/${farmId}`), enabled: !!farmId });
   const [f, setF] = useKept("plant.form", NEW_CASE);
@@ -159,32 +159,41 @@ export function NewCase() {
     const body: any = { farm_id: farmId, field_id: f.field_id || null, crop_cycle_id: f.crop_cycle_id || null, crop_code: f.crop_code || null,
       affected_part: f.affected_part, symptoms: f.symptoms || null, onset: f.onset, affected_share: f.affected_share, spreading_fast: f.spreading_fast,
       share_location: f.share_location && !!coords, latitude: coords?.lat ?? null, longitude: coords?.lon ?? null };
-    const out = await submitOrQueue("plant_case", { body, photos }, `Plant check, ${photos.length} ${photos.length === 1 ? "photo" : "photos"}`,
-      (key) => api("/disease-cases", { body, idempotencyKey: plantKeys(key).create })).catch((e) => { setSending(false); throw e; });
-    if (out.queued) {   // no signal: kept on this phone, never called saved on the server
-      setF(NEW_CASE); setFiles([]); setCoords(null); setSending(false); setQueued(true);
-      return;
-    }
+    const title = `Plant check, ${photos.length} ${photos.length === 1 ? "photo" : "photos"}`;
+    const kept = () => { setF(NEW_CASE); setFiles([]); setCoords(null); setSending(false); setQueued(true); };
+    let key = "";
+    const out = await submitOrQueue("plant_case", { body, photos }, title,
+      (k) => { key = k; return api("/disease-cases", { body, idempotencyKey: plantKeys(k).create }); }).catch((e) => { setSending(false); throw e; });
+    if (out.queued) { kept(); return; }   // no signal: kept on this phone, never called saved on the server
     const c = out.result;
     let notice: string | undefined;
+    let keepPhotos = false;
+    // The same steps and keys as the waiting queue, so what is left can be handed to it without sending anything twice.
+    const progress: PlantProgress = { step: "photos", caseId: c.id, uploaded: 0 };
     try {
-      setStage("Uploading photos…");
-      const form = new FormData();
-      for (const p of photos) form.append("files", p.blob, p.name);
-      form.append("is_followup", "false");
-      await api(`/disease-cases/${c.id}/attachments`, { form });
-      setStage("Starting analysis…");
-      await api("/crop-scans", { body: { case_id: c.id } });
+      await sendPlantSteps(key, photos, progress, (change) => Object.assign(progress, change),
+        { onStage: (s) => setStage(s === "photos" ? "Uploading photos…" : "Starting analysis…") });
     } catch (e) {
       // The case exists now, so open it — but tell the user what did not happen instead of hiding it.
       notice = `${errorMessage(e)} Your case was saved; you can add photos or run the analysis again below.`;
+      if (e instanceof ApiError && e.status === 0) {   // no connection: keep the rest on the phone and finish it later
+        try {
+          await enqueue("plant_case", { body, photos }, title, { key, resume: progress });
+          kept();
+          return;
+        } catch (notKept) {
+          keepPhotos = true;   // they stay in the form: nothing else holds them
+          notice = `${errorMessage(notKept)} Your case was saved; add the photos below when you have a signal.`;
+        }
+      }
     }
-    setF(NEW_CASE); setFiles([]); setCoords(null); setSending(false);  // sent: the next check starts blank
+    setF(NEW_CASE); if (!keepPhotos) setFiles([]); setCoords(null); setSending(false);  // sent: the next check starts blank
     qc.invalidateQueries({ queryKey: ["cases"] });
     nav(`/cases/${c.id}`, { state: notice ? { notice } : undefined });
   });
 
   if (farms.isLoading) return <Spinner />;
+  if (farms.error && !farms.data) return <ErrorNotice error={farms.error} />;
   if (!farms.data?.items.length) return <Empty title="Add a farm first">Plant cases are linked to a farm so we can use its location, weather and soil information. <Link to="/farms?new=1" className="font-semibold text-leaf-700 underline">Add farm</Link></Empty>;
   const cropOptions = (crops.data?.items ?? []).map((c: any) => ({ value: c.code, label: c.local_names?.hi ? `${c.name} (${c.local_names.hi})` : c.name }));
   return (
@@ -244,7 +253,7 @@ export function CaseDetail({ expertView = false }: { expertView?: boolean }) {
     },
   });
   if (q.isLoading) return <Spinner />;
-  if (q.error) return <ErrorNotice error={q.error} />;
+  if (q.error && !q.data) return <ErrorNotice error={q.error} />;   // a failed refresh keeps showing what is there
   const c = q.data;
   const refresh = () => { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["cases"] }); };
   const latest = c.scans.find((s: any) => s.status === "completed")?.result;
@@ -253,6 +262,7 @@ export function CaseDetail({ expertView = false }: { expertView?: boolean }) {
   return (
     <>
       <WriteHint />
+      <SavedNote query={q} />
       <PageHeader title={`Case ${c.case_number}`}
         subtitle={<>{c.crop_name ?? "Crop not set"} · {label(c.affected_part)} · {c.field_name ?? c.farm.name ?? [c.farm.district, c.farm.state].filter(Boolean).join(", ")} · opened {fmtDate(c.created_at)}</>}
         actions={<div className="flex flex-wrap gap-2"><Badge tone={statusTone(c.status)}>{STATUS_TEXT[c.status] ?? label(c.status)}</Badge>{c.escalation_priority === "high" && <Badge tone="red">Urgent</Badge>}</div>} />

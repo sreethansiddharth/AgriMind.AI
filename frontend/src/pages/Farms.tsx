@@ -179,7 +179,7 @@ export default function Farms() {
           <Button variant="ghost" className="mt-2" onClick={() => { forget("newfarm."); setParams({}); }}>Cancel</Button>
         </Card>
       )}
-      {q.isLoading ? <Spinner /> : q.error ? <ErrorNotice error={q.error} /> : q.data.items.length === 0 ? (
+      {q.isLoading ? <Spinner /> : q.error && !q.data ? <ErrorNotice error={q.error} /> : q.data.items.length === 0 ? (
         !creating && <Empty title="No farms yet" icon={<Sprout className="h-10 w-10" />}>Add a farm to start tracking fields, crops and weather.</Empty>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

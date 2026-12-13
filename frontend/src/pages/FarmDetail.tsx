@@ -25,7 +25,7 @@ export default function FarmDetail() {
   const { t } = useI18n();
   const q = useQuery({ queryKey: ["farm", farmId], queryFn: () => api(`/farms/${farmId}`) });
   if (q.isLoading) return <Spinner />;
-  if (q.error) return <ErrorNotice error={q.error} />;
+  if (q.error && !q.data) return <ErrorNotice error={q.error} />;   // a failed refresh keeps showing what is there
   const farm = q.data;
   const can = (p: string) => farm.permissions.includes(p);
   const tabs: { id: Tab; label: string }[] = [
@@ -59,7 +59,7 @@ export default function FarmDetail() {
 }
 
 function useCrops() {
-  return useQuery({ queryKey: ["crops"], queryFn: () => api("/crops"), staleTime: Infinity });
+  return useQuery({ queryKey: ["crops"], queryFn: () => api("/crops"), staleTime: 24 * 60 * 60_000 });
 }
 
 function Overview({ farm }: { farm: any }) {
@@ -223,10 +223,10 @@ function WeatherTab({ farm }: { farm: any }) {
     try { qc.setQueryData(["weather", farm.id], await api(`/weather/farms/${farm.id}`, { query: { refresh: true } })); } finally { setRefreshing(false); }
   };
   if (q.isLoading) return <Spinner label="Getting weather…" />;
-  if (q.error) return <ErrorNotice error={q.error} />;
+  if (q.error && !q.data) return <ErrorNotice error={q.error} />;
   const w = q.data;
   if (!w.available) {
-    return <Notice tone="info" title="Weather not available">{w.message}{w.reason === "missing_location" && farm.permissions.includes("farm.update") && <> <Link to={`/farms/${farm.id}?tab=settings`} className="font-semibold underline">Add location</Link></>}</Notice>;
+    return <><SavedNote query={q} /><Notice tone="info" title="Weather not available">{w.message}{w.reason === "missing_location" && farm.permissions.includes("farm.update") && <> <Link to={`/farms/${farm.id}?tab=settings`} className="font-semibold underline">Add location</Link></>}</Notice></>;
   }
   const days = w.days as any[];
   const ack = async (id: string) => { await api(`/weather/alerts/${id}/acknowledge`, { method: "POST" }); qc.invalidateQueries({ queryKey: ["weather", farm.id] }); };
@@ -397,7 +397,7 @@ function SoilPanel({ farm, fieldId }: { farm: any; fieldId: string }) {
           <div className="flex gap-2"><Button type="submit" busy={busy}>Save</Button><Button type="button" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button></div>
         </form>
       )}
-      {q.isLoading ? <Spinner /> : q.error ? <ErrorNotice error={q.error} /> : q.data.items.length === 0 ? <p className="text-sm text-gray-600">No soil tests yet. Your nearest soil-testing lab or KVK can test a sample (see Help & Experts).</p> : (
+      {q.isLoading ? <Spinner /> : q.error && !q.data ? <ErrorNotice error={q.error} /> : q.data.items.length === 0 ? <p className="text-sm text-gray-600">No soil tests yet. Your nearest soil-testing lab or KVK can test a sample (see Help & Experts).</p> : (
         <div className="space-y-4">
           {Object.keys(q.data.trend).length > 0 && (
             <div className="rounded-lg bg-leaf-50 p-3 text-sm"><p className="font-semibold">Change since first test</p>
@@ -425,7 +425,7 @@ function MoneyTab({ farm }: { farm: any }) {
   const [queued, setQueued] = useState(false);
   const { busy, error, run } = useAction();
   if (q.isLoading) return <Spinner />;
-  if (q.error) return <ErrorNotice error={q.error} />;
+  if (q.error && !q.data) return <ErrorNotice error={q.error} />;
   const d = q.data;
   const cats = d.categories[f.kind];
   return (
@@ -473,7 +473,7 @@ function MoneyTab({ farm }: { farm: any }) {
 function TimelineTab({ farm }: { farm: any }) {
   const q = useQuery({ queryKey: ["timeline", farm.id], queryFn: () => api(`/farms/${farm.id}/timeline`) });
   if (q.isLoading) return <Spinner />;
-  if (q.error) return <ErrorNotice error={q.error} />;
+  if (q.error && !q.data) return <ErrorNotice error={q.error} />;
   if (!q.data.items.length) return <><SavedNote query={q} /><Empty title="Nothing recorded yet">Planting, irrigation, plant cases, expert advice and harvests will appear here.</Empty></>;
   return (
     <Card>
@@ -516,7 +516,7 @@ function PeopleTab({ farm }: { farm: any }) {
         </Card>
       )}
       <Card title="People with access">
-        {q.isLoading ? <Spinner /> : q.error ? <ErrorNotice error={q.error} /> : (
+        {q.isLoading ? <Spinner /> : q.error && !q.data ? <ErrorNotice error={q.error} /> : (
           <ul className="divide-y">{q.data.items.map((m: any) => (
             <li key={m.id} className="flex items-center justify-between py-2"><div translate="no"><p className="font-medium">{m.display_name}</p><p className="text-xs text-gray-500">{m.email}</p></div>
               <div className="flex items-center gap-2"><Badge>{m.role}</Badge>{canManage && m.role !== "owner" && <Button variant="ghost" needsSignal onClick={() => remove(m.id)}>Remove</Button>}</div></li>

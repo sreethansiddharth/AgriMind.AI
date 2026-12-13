@@ -14,6 +14,7 @@ import { Badge, Button, Card, ErrorNotice, Spinner, Stat, statusTone } from "../
 import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
 import { localToday } from "../lib/calendar";
+import { useOnline } from "../lib/offline/status";
 import { fmtDate, fmtINR, label } from "../lib/util";
 
 function weatherIcon(code: number | null | undefined, cls: string) {
@@ -26,6 +27,8 @@ function weatherIcon(code: number | null | undefined, cls: string) {
   if (code >= 71 && code <= 77) return <Snowflake className={cls} />;
   return <CloudRain className={cls} />;
 }
+
+const WEATHER_NOW_MS = 5 * 60_000;
 
 type Place = { key: string; name: string; farmId?: string; lat?: number; lon?: number; custom?: boolean };
 
@@ -54,6 +57,9 @@ function HeroWeather({ farms, userId, country }: { farms: any[]; userId?: string
     queryFn: () => place!.farmId ? api(`/weather/farms/${place!.farmId}`) : api("/weather/point", { query: { lat: place!.lat, lon: place!.lon } }),
     enabled: !!place && view === "weather", staleTime: 5 * 60_000, retry: false,
   });
+  const online = useOnline();
+  const [, setMinute] = useState(0);   // "now" must stop being said as time passes, also when nothing else changes
+  useEffect(() => { const t = window.setInterval(() => setMinute((n) => n + 1), 60_000); return () => window.clearInterval(t); }, []);
 
   const save = (lat: number, lon: number) => {
     const name = newName.trim() || newWhere.trim() || "My place";
@@ -136,12 +142,18 @@ function HeroWeather({ farms, userId, country }: { farms: any[]; userId?: string
   const cur = w?.current;
   const today = (w?.days ?? []).find((d: any) => d.kind === "forecast");
   const num = (v: unknown) => (typeof v === "number" ? Math.round(v) : "–");
+  // "now" only for an answer just received; otherwise say when the figures are from
+  const fresh = online && !q.isError && !w?.stale && Date.now() - q.dataUpdatedAt < WEATHER_NOW_MS;
+  const asOf = w?.stale && w.fetched_at ? new Date(w.fetched_at) : new Date(q.dataUpdatedAt);
+  const sameDay = asOf.toDateString() === new Date().toDateString();
+  const age = !w || !q.dataUpdatedAt ? "" : fresh ? "now"
+    : `saved ${asOf.toLocaleString([], sameDay ? { hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`;
   const header = (
     <div className="flex items-center justify-between gap-2">
       <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setView("pick"); }} title="Change place" className={chip}>
         <MapPin className="h-3.5 w-3.5" /><span className="max-w-[9rem] truncate">{place.name}</span><ChevronDown className="h-3.5 w-3.5" />
       </button>
-      <span className="text-xs font-medium text-white/75">now</span>
+      <span className="text-right text-xs font-medium text-white/75" data-testid="weather-age">{age}</span>
     </div>
   );
   if (q.isLoading) return <div className={shell}>{header}<div className="mt-2 h-[64px] animate-pulse rounded-xl bg-white/15" /></div>;
@@ -264,7 +276,7 @@ export default function Dashboard() {
   const { data: me } = useMe();
   const q = useQuery({ queryKey: ["dashboard"], queryFn: () => api("/dashboard") });
   if (q.isLoading) return <Spinner />;
-  if (q.error) return <ErrorNotice error={q.error} />;
+  if (q.error && !q.data) return <ErrorNotice error={q.error} />;   // a failed refresh keeps showing what is there
   const d = q.data;
   const name = me?.profile.display_name.split(" ")[0] ?? "";
   return (

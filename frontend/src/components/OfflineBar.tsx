@@ -2,12 +2,19 @@ import { ChevronDown, ChevronUp, CloudUpload, WifiOff } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { discard, useQueue, type QueueItem } from "../lib/offline/queue";
 import { useOnline } from "../lib/offline/status";
+import { confirmToast } from "../lib/toast";
 
-/** Entries (the five kinds) can be made offline and are sent later: the longer promise is shown. */
-const ENTRIES_CAN_WAIT = true;
+const OFFLINE_TEXT = "Offline: saved information only. New entries wait to be sent.";
 
-const LOOK_ONLY = "You are offline. You can look at saved information.";
-const WITH_ENTRIES = "You are offline. You can look at saved information and make the entries listed under Waiting. Changes are saved on this phone and sent when you reconnect.";
+async function confirmDiscard(i: QueueItem) {
+  const partly = i.kind === "plant_case" && !!i.caseId;
+  if (await confirmToast({
+    title: `Discard "${i.label}"?`,
+    description: partly ? "The rest of it is removed from this phone, photos included. The case already on the server stays there."
+      : "It has not been sent. It is removed from this phone for good.",
+    confirmLabel: "Discard", cancelLabel: "Keep it", danger: true,
+  })) await discard(i.id);
+}
 
 const when = (t: number) => new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -51,21 +58,21 @@ export default function OfflineBar({ extra }: { extra?: ReactNode }) {
       <div role="status" aria-live="polite" data-testid="offline-region">
         {!online && (
           <div data-testid="offline-bar"
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-amber-100 px-3 py-2 text-sm leading-snug text-amber-950 shadow-sm ring-1 ring-amber-300">
-            <WifiOff className="h-4 w-4 shrink-0" aria-hidden />
-            <p className="min-w-0 flex-1 basis-60">{ENTRIES_CAN_WAIT ? WITH_ENTRIES : LOOK_ONLY}</p>
+            className="flex items-center gap-x-1.5 bg-amber-100 px-2 py-1 text-xs leading-4 text-amber-950 shadow-sm ring-1 ring-amber-300 sm:px-3 sm:text-sm">
+            <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <p className="min-w-0 flex-1">{OFFLINE_TEXT}</p>
             {extra && <div data-slot="offline-waiting" className="flex items-center gap-2">{extra}</div>}
           </div>
         )}
       </div>
       <div role="status" aria-live="polite" data-testid="waiting-count" className="sr-only">{countText}</div>
       {count > 0 && (
-        <div data-testid="waiting-bar" className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-sm shadow-sm ring-1 ${tone}`}>
+        <div data-testid="waiting-bar" className={`flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 text-sm shadow-sm ring-1 ${tone}`}>
           <CloudUpload className="h-4 w-4 shrink-0" aria-hidden />
-          <p className="min-w-0 flex-1 basis-40 font-semibold" data-testid="waiting-text" aria-hidden>{countText}</p>
+          <p className="min-w-0 flex-1 basis-24 font-semibold leading-5" data-testid="waiting-text" aria-hidden>{countText}</p>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => void send()} disabled={sending} aria-label="Send now"
-              className="min-h-[44px] rounded-lg bg-leaf-600 px-4 text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-700 focus-visible:ring-offset-2 disabled:opacity-60">
+              className="min-h-[44px] rounded-lg bg-leaf-600 px-3 text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-700 focus-visible:ring-offset-2 disabled:opacity-60">
               {sending ? "Sending…" : "Send now"}
             </button>
             <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls={listId}
@@ -85,8 +92,8 @@ export default function OfflineBar({ extra }: { extra?: ReactNode }) {
                 <p className="text-xs text-gray-600">Made {when(i.createdAt)}</p>
                 <p className={`break-words text-xs ${i.status === "rejected" ? "font-semibold text-red-800" : "text-gray-700"}`}>{stateText(i)}</p>
               </div>
-              <button type="button" onClick={() => void discard(i.id)} aria-label={`Discard: ${i.label}`}
-                className="min-h-[44px] rounded-lg border border-red-300 px-3 text-sm font-semibold text-red-800 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600">
+              <button type="button" onClick={() => void confirmDiscard(i)} disabled={i.status === "sending"} aria-label={`Discard: ${i.label}`}
+                className="min-h-[44px] rounded-lg border border-red-300 px-3 text-sm font-semibold text-red-800 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50">
                 Discard
               </button>
             </li>

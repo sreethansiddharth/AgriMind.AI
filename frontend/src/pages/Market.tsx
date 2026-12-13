@@ -102,14 +102,14 @@ export default function Market() {
       <PageHeader title="Market prices" subtitle="Daily wholesale (mandi) prices in India, per quintal (100 kg)."
         actions={<Button needsSignal variant="secondary" onClick={check} busy={act.busy}><RefreshCw className="h-4 w-4" />Check for new prices</Button>} />
       <SavedNote query={prices.data ? prices : filters} />
-      <ErrorNotice error={act.error || filters.error} />
+      <ErrorNotice error={act.error || (filters.data ? null : filters.error)} />
       {sync && (sync.status === "failed" || !sync.own_key) && (
         <div className="mb-4 space-y-2">
           {sync.status === "failed" && <Notice tone="warn" title="Could not get new prices">{sync.message} Prices shown below, if any, are the last ones received.</Notice>}
           {!sync.own_key && <Notice tone="info">This server uses the government's sample key, which gives only a small part of the prices. The owner can add a free data.gov.in key to get all markets.</Notice>}
         </div>
       )}
-      {filters.isLoading ? <Spinner /> : !f?.commodities?.length ? (
+      {filters.isLoading ? <Spinner /> : filters.error && !filters.data ? null : !f?.commodities?.length ? (
         <Empty title="No prices received yet">Prices are downloaded in the background from data.gov.in. This page checks again by itself.</Empty>
       ) : (
         <>
@@ -124,7 +124,7 @@ export default function Market() {
             {sync?.newest_price_date && <p className="mt-2 text-xs text-gray-500">Newest price: {fmtDate(sync.newest_price_date)}. Source: <a className="underline" href={sync.source_url} target="_blank" rel="noreferrer">{sync.source}</a></p>}
           </Card>
 
-          {!commodity ? <Empty title="Choose a crop to compare markets" /> : prices.isLoading ? <Spinner /> : !prices.data?.items.length ? (
+          {!commodity ? <Empty title="Choose a crop to compare markets" /> : prices.isLoading ? <Spinner /> : prices.error && !prices.data ? <ErrorNotice error={prices.error} /> : !prices.data?.items.length ? (
             <Empty title="No prices for this crop here">Try all districts or all states.</Empty>
           ) : (
             <div className="space-y-4">

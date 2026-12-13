@@ -14,7 +14,7 @@ import { useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorMessage } from "../api";
 import { notify } from "../toast";
-import { activeAccount, clearSavedData, onAccountChange, signOutPendingFast as signOutPending } from "./persist";
+import { accountConfirmed, activeAccount, clearSavedData, onAccountChange, signOutPendingFast as signOutPending } from "./persist";
 import { isOnline, onBackOnline } from "./status";
 import * as store from "./store";
 
@@ -70,6 +70,7 @@ const MAX_SERVER_FAILURES = 10;      // 5xx answers for one item, then it is rej
 const MAX_ITEMS = 50;
 const MAX_PHOTO_TOTAL = 200 * 1024 * 1024;
 const REJECTED_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const CHECK_TIMEOUT_MS = 60_000;      // "who is signed in" while holding the flush turn
 const TOO_MANY_FAILURES = "The server could not take this yet. You can try Send now again, or discard it.";
 const ROOM_MARGIN = 2 * 1024 * 1024;
 const KINDS: readonly string[] = ["task_done", "irrigation", "finance", "soil_test", "plant_case"];
@@ -207,8 +208,13 @@ function checkPhotos(photos: unknown): QueuePhoto[] {
   return list;
 }
 
-/** Keeps an entry on the phone until it can be sent. Throws QueueError (plain message) when it cannot be kept: nothing is stored then. */
-export async function enqueue<K extends QueueKind>(kind: K, payload: QueuePayload[K], label: string, opts: { key?: string } = {}): Promise<QueueItem<K>> {
+/** Where a plant case has got to: the step that runs next and what the server already holds. */
+export type PlantProgress = { step?: PlantStep; caseId?: string; uploaded?: number; analysisTried?: boolean };
+
+/** Keeps an entry on the phone until it can be sent. Throws QueueError (plain message) when it cannot be kept: nothing is stored then.
+ *  `resume` is for a plant case that was partly sent: it goes on from there, with the same keys. */
+export async function enqueue<K extends QueueKind>(kind: K, payload: QueuePayload[K], label: string,
+  opts: { key?: string; resume?: PlantProgress } = {}): Promise<QueueItem<K>> {
   const user = activeAccount();
   if (!user) throw new QueueError("Sign in to keep entries on this phone.");
   if (!KINDS.includes(kind)) throw new QueueError("This kind of entry cannot wait for a signal.");
@@ -218,7 +224,7 @@ export async function enqueue<K extends QueueKind>(kind: K, payload: QueuePayloa
   }
   const item: QueueItem<K> = {
     id: randomId(), userId: user, kind, payload, label, key: opts.key ?? randomId(), status: "waiting", attempts: 0, createdAt: Date.now(),
-    ...(kind === "plant_case" ? { step: "case" as PlantStep, uploaded: 0 } : {}),
+    ...(kind === "plant_case" ? { step: "case" as PlantStep, uploaded: 0, ...opts.resume } : {}),
   };
   const key = rowKey(user, item.id);
   try {
@@ -246,12 +252,14 @@ export async function enqueue<K extends QueueKind>(kind: K, payload: QueuePayloa
   return item;
 }
 
-/** Tries `send` now. Only "no connection" (status 0) queues; any answer from the server is returned, or thrown as before.
+/** Tries `send` now (not at all when already known to be offline). Only "no connection" (status 0) queues; any answer from the server is returned, or thrown as before.
  *  `send` gets the Idempotency-Key: use it as the request's key and a queued resend is the same request, never a second record. */
 export async function submitOrQueue<K extends QueueKind, T>(
   kind: K, payload: QueuePayload[K], label: string, send: (key: string) => Promise<T>,
 ): Promise<{ queued: false; result: T } | { queued: true; item: QueueItem<K> }> {
   const key = randomId();
+  // already known to be offline: keep it at once instead of making the person wait for a request to give up
+  if (!isOnline()) return { queued: true, item: await enqueue(kind, payload, label, { key }) };
   try {
     return { queued: false, result: await send(key) };
   } catch (e) {
@@ -264,7 +272,13 @@ export async function submitOrQueue<K extends QueueKind, T>(
 export async function discard(id: string): Promise<void> {
   const user = activeAccount();
   if (!user) return;
-  try { await store.del("queue", rowKey(user, id)); } catch { /* blocked: it stays listed */ }
+  try {
+    const key = rowKey(user, id);
+    // it may have started to go while the person was deciding: deleting it then would not stop it reaching the server
+    if ((await store.get<QueueItem>("queue", key))?.status === "sending") {
+      notify({ tone: "info", key: "queue-sending", title: "This entry is being sent", description: "It could not be discarded." });
+    } else await store.del("queue", key);
+  } catch { /* blocked: it stays listed */ }
   changed();
 }
 
@@ -346,32 +360,42 @@ async function runItem(item: QueueItem): Promise<void> {
     }
     case "plant_case": {
       const p = item.payload as QueuePayload["plant_case"];
-      const keys = plantKeys(item.key);
       if ((item.step ?? "case") === "case") {
-        const made = await api<{ id: string }>("/disease-cases", { body: p.body, idempotencyKey: keys.create, ...common });
+        const made = await api<{ id: string }>("/disease-cases", { body: p.body, idempotencyKey: plantKeys(item.key).create, ...common });
         await patch(item, { caseId: made.id, step: "photos", uploaded: 0 });   // the case exists now: never create it again
       }
-      if (item.step === "photos") {
-        for (let i = item.uploaded ?? 0; i < p.photos.length; i++) {   // same order as taken, each with its own key
-          const form = new FormData();
-          form.append("files", p.photos[i].blob, p.photos[i].name || `photo-${i + 1}.jpg`);
-          form.append("is_followup", "false");
-          await api(`/disease-cases/${item.caseId}/attachments`, { form, idempotencyKey: keys.photo(i), ...common });
-          await patch(item, { uploaded: i + 1 });
-        }
-        await patch(item, { step: "analysis" });
-      }
-      if (item.step === "analysis") {
-        const tried = item.analysisTried === true;
-        await patch(item, { analysisTried: true });
-        try {
-          await api("/crop-scans", { body: { case_id: item.caseId }, idempotencyKey: keys.analysis, ...common });
-        } catch (e) {
-          // the first try may have reached the server and lost its answer: the analysis then already runs (or ran)
-          if (!(tried && e instanceof ApiError && (e.code === "scan_in_progress" || e.code === "no_new_photos"))) throw e;
-        }
-      }
+      await sendPlantSteps(item.key, p.photos, item, (change) => patch(item, change), common);
       return;
+    }
+  }
+}
+
+/** Everything after the case exists: the photos one by one, then the analysis, each with its own key. The queue and the Plant
+ *  Doctor's online path both use this, so a resend of either is the same requests. `save` must also change `at`. */
+export async function sendPlantSteps(key: string, photos: QueuePhoto[], at: PlantProgress, save: (change: PlantProgress) => unknown,
+  opts: { toast?: false; onStage?: (step: PlantStep) => void } = {}): Promise<void> {
+  const keys = plantKeys(key);
+  const common = opts.toast === false ? { toast: false as const } : {};
+  if (at.step === "photos") {
+    opts.onStage?.("photos");
+    for (let i = at.uploaded ?? 0; i < photos.length; i++) {   // same order as taken
+      const form = new FormData();
+      form.append("files", photos[i].blob, photos[i].name || `photo-${i + 1}.jpg`);
+      form.append("is_followup", "false");
+      await api(`/disease-cases/${at.caseId}/attachments`, { form, idempotencyKey: keys.photo(i), ...common });
+      await save({ uploaded: i + 1 });
+    }
+    await save({ step: "analysis" });
+  }
+  if (at.step === "analysis") {
+    opts.onStage?.("analysis");
+    const tried = at.analysisTried === true;
+    await save({ analysisTried: true });
+    try {
+      await api("/crop-scans", { body: { case_id: at.caseId }, idempotencyKey: keys.analysis, ...common });
+    } catch (e) {
+      // the first try may have reached the server and lost its answer: the analysis then already runs (or ran)
+      if (!(tried && e instanceof ApiError && (e.code === "scan_in_progress" || e.code === "no_new_photos"))) throw e;
     }
   }
 }
@@ -380,6 +404,7 @@ async function runItem(item: QueueItem): Promise<void> {
 async function sendItem(item: QueueItem): Promise<Outcome> {
   try {
     await patch(item, { status: "sending", error: undefined });
+    changed();   // the list must say "Sending now" (and switch Discard off) while it goes, not only afterwards
   } catch (e) {
     return e instanceof Gone ? "gone" : "storage";   // a missing row is skipped; a storage error stops the run (no loop)
   }
@@ -442,9 +467,9 @@ async function runFlush(): Promise<void> {
 /** Is the server's session really this account? The cookie is shared by every tab and may belong to somebody else by now. */
 async function confirmAccount(user: string): Promise<"same" | "other" | "network" | "auth"> {
   try {
-    const who = await api<{ id?: unknown }>("/auth/me", { toast: false });
+    const who = await api<{ id?: unknown }>("/auth/me", { toast: false, timeoutMs: CHECK_TIMEOUT_MS });
     if (!who || typeof who.id !== "string") return "network";
-    if (who.id === user) return "same";
+    if (who.id === user) { void accountConfirmed(user); return "same"; }
   } catch (e) {
     return e instanceof ApiError && e.status === 401 ? "auth" : "network";
   }

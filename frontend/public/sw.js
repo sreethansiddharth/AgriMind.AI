@@ -74,10 +74,10 @@ self.addEventListener("notificationclick", (event) => {
 //    not reference are deleted (lazy chunks are fetched again when used online). Old hashed files therefore
 //    live only until the next deploy's shell is stored.
 //  * index.html is always network first (3 s), so a new build is used on the next online load.
-//  * Only 200 responses that are not HTML are cached for /assets/; the shell must be a non-redirected 200 HTML
+//  * Only 200 responses that are not HTML are cached for /assets/ (.js only with a JavaScript type, .css only as text/css); the shell must be a non-redirected 200 HTML
 //    page containing id="root" and at least one /assets/ reference (the Vite dev server's page has none, so it
 //    is never cached). Nothing under /api/ (so nothing under /api/v1/auth) and nothing but GET is touched.
-const APP_SHELL_VERSION = "3";
+const APP_SHELL_VERSION = "4";
 const CACHE_PREFIX = "agrimind-shell-";
 const CACHE_NAME = CACHE_PREFIX + APP_SHELL_VERSION;
 const NAVIGATION_TIMEOUT_MS = 3000;
@@ -95,8 +95,13 @@ function contentType(res) {
   return (res.headers.get("content-type") || "").toLowerCase();
 }
 
-function okAsset(res) {
-  return !!res && res.status === 200 && contentType(res).indexOf("text/html") === -1;
+// A script or style sheet is kept only when the answer says it is one (a proxy or hotspot can answer 200 with anything).
+function okAsset(res, path) {
+  if (!res || res.status !== 200) return false;
+  const type = contentType(res);
+  if (/\.m?js$/.test(path)) return type.indexOf("javascript") !== -1;
+  if (/\.css$/.test(path)) return type.indexOf("text/css") === 0;
+  return type.indexOf("text/html") === -1;
 }
 
 function assetRefs(html) {
@@ -122,7 +127,7 @@ async function cacheAsset(cache, path) {
   if (await cache.match(path, MATCH)) return true;
   try {
     const res = await fetch(path);
-    if (!okAsset(res)) return false;
+    if (!okAsset(res, path)) return false;
     await cache.put(path, res);
     return true;
   } catch (e) {
@@ -224,7 +229,7 @@ self.addEventListener("install", (event) => {
         await refreshShell(cache);
         try {
           const res = await fetch(ICON_KEY, { cache: "reload" });
-          if (okAsset(res)) await cache.put(ICON_KEY, res);
+          if (okAsset(res, ICON_KEY)) await cache.put(ICON_KEY, res);
         } catch (e) {
           // skip the icon
         }
@@ -295,7 +300,7 @@ async function assetResponse(request, track) {
   const hit = (await cache.match(request, MATCH)) || (await lookup(request));
   if (hit) return hit;
   const res = await fetch(request);
-  if (okAsset(res)) {
+  if (okAsset(res, new URL(request.url).pathname)) {
     const copy = res.clone();
     track(cache.put(request, copy).catch(() => {})); // storage full: the page still gets the file
   }
@@ -326,7 +331,7 @@ async function iconResponse(request, track) {
     // cache storage unavailable: use the network
   }
   const res = await fetch(request);
-  if (cache && okAsset(res)) track(cache.put(ICON_KEY, res.clone()).catch(() => {}));
+  if (cache && okAsset(res, ICON_KEY)) track(cache.put(ICON_KEY, res.clone()).catch(() => {}));
   return res;
 }
 
@@ -375,7 +380,7 @@ self.addEventListener("message", (event) => {
         if (!(await cache.match(ICON_KEY, MATCH))) {
           try {
             const res = await fetch(ICON_KEY);
-            if (okAsset(res)) await cache.put(ICON_KEY, res);
+            if (okAsset(res, ICON_KEY)) await cache.put(ICON_KEY, res);
           } catch (e) {
             // skip
           }

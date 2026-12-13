@@ -1,10 +1,15 @@
 import { useOnline } from "../lib/offline/status";
 import { Notice } from "./ui";
 
-/** "Saved on this phone, last updated ..." under a page's title when it shows saved data because there is no signal. */
-export function SavedNote({ query }: { query: { data?: unknown; dataUpdatedAt: number; isError?: boolean } }) {
+const OLD_MS = 10 * 60_000;
+
+/** "Saved on this phone, last updated ..." under a page's title when what it shows may be old: there is no signal, the refresh
+ *  failed, or it is more than 10 minutes old and still being asked for again. */
+export function SavedNote({ query }: { query: { data?: unknown; dataUpdatedAt: number; isError?: boolean; isFetching?: boolean } }) {
   const online = useOnline();
-  if (query.data === undefined || !query.dataUpdatedAt || (online && !query.isError)) return null;
+  const { data, dataUpdatedAt, isError, isFetching } = query;
+  const refreshing = !!isFetching && Date.now() - dataUpdatedAt > OLD_MS;
+  if (data === undefined || !dataUpdatedAt || (online && !isError && !refreshing)) return null;
   const when = new Date(query.dataUpdatedAt).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
   return <p role="status" data-testid="saved-note" className="mb-3 text-xs font-medium text-amber-900">Saved on this phone, last updated {when}</p>;
 }

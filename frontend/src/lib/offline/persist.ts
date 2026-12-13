@@ -5,7 +5,8 @@
 //    only once we know who is signed in (online: the answer of /auth/me, offline: the saved copy of it).
 //  - A row is only written when lastAccount is still this tab's account and the snapshot's own `me` is that account (another
 //    tab may have signed somebody else in), and only read when the row's saved `me` is the account that is signing in.
-//  - Saved data is thrown away 7 days after it was last written.
+//  - Saved data is thrown away 7 days after the server last confirmed the account (/auth/me answered while online); saves made
+//    while offline do not start the 7 days again.
 //  - Signing out, "sign out everywhere", deleting the account, an expired session (401) or a different account signing in
 //    remove every saved row that does not belong to the account that stays (and, for an expired session, the waiting entries
 //    of that account are kept for 7 days). Other tabs are told through a BroadcastChannel and stop saving.
@@ -25,12 +26,14 @@ export const SAVED_KEYS: ReadonlySet<string> = new Set([
 const SAVE_DELAY_MS = 1500;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_QUEUE_MS = 7 * DAY_MS;
-const RETAIN_MS = 7 * DAY_MS;   // saved reads older than this are dropped
+const RETAIN_MS = 7 * DAY_MS;   // saved reads are dropped this long after the server last confirmed the account
 const MAX_MARKET_QUERIES = 8;   // one per filter choice: keep the latest few only
 const GIVE_UP_MS = 4000;        // a stuck database must never hold up sign-in or sign-out
 const SIGNOUT_FLAG = "am_signout_pending";
 
 type Saved = { v: 1; savedAt: number; state: DehydratedState };
+type Confirmed = { userId: string; at: number };
+type TabMessage = { type: "signed-in"; userId: string } | { type: "signed-out"; userId?: string | null };
 
 let client: QueryClient | null = null;
 let current: string | null = null;     // the account whose data is in memory and is being saved
@@ -52,18 +55,44 @@ export function onAccountChange(fn: () => void): () => void { accountListeners.a
 export function activeAccount(): string | null { return !suspended && !ended ? current : null; }
 
 const rowKey = (userId: string) => `${userId}:reads`;
-const isFresh = (row?: Saved | null): row is Saved => !!row && typeof row.savedAt === "number" && Date.now() - row.savedAt < RETAIN_MS;
+
+/** Is this saved row still within 7 days of the last time the server confirmed its account? */
+async function isFresh(userId: string, row?: Saved | null): Promise<boolean> {
+  if (!row || typeof row.savedAt !== "number") return false;
+  const known = await store.get<Confirmed>("meta", "confirmed");
+  let at = known?.userId === userId && typeof known.at === "number" ? known.at : null;
+  if (at === null) {   // a copy made before this was recorded: its date is fixed now, so later offline saves do not move it
+    at = row.savedAt;
+    await store.put("meta", "confirmed", { userId, at } satisfies Confirmed);
+  }
+  return Date.now() - at < RETAIN_MS;
+}
+
+async function forgetSaved(userId: string): Promise<void> {
+  await store.del("saved", rowKey(userId));
+  await store.del("meta", "lastAccount");
+  await store.del("meta", "confirmed");
+}
+
+/** The server itself has just answered that this account is signed in: the 7 days start again. Never throws. */
+export function accountConfirmed(userId: string): Promise<void> {
+  return enqueue(() => store.put("meta", "confirmed", { userId, at: Date.now() } satisfies Confirmed));
+}
 
 function meIdOf(state?: DehydratedState): string | undefined {
   const data = state?.queries?.find((q) => q.queryKey[0] === "me")?.state.data as { id?: unknown } | null | undefined;
   return typeof data?.id === "string" ? data.id : undefined;
 }
 
-function unavailable() {
+function unavailable(e?: unknown) {
   if (warned) return;
   warned = true;
-  notify({ tone: "info", key: "offline-saving", title: "Offline saving is not available in this browser",
-    description: "The app works as usual while you have a signal.", duration: 10000 });
+  const err = e as { name?: string; message?: string } | undefined;
+  const full = err?.name === "QuotaExceededError" || !!err?.message?.includes("storage may be full");
+  notify({ tone: "info", key: "offline-saving",
+    title: full ? "This phone's storage is full" : "Offline saving is not available in this browser",
+    description: full ? "Nothing new can be kept for use without signal. Free some space on the phone." : "The app works as usual while you have a signal.",
+    duration: 10000 });
 }
 
 function enqueue(task: () => Promise<void>): Promise<void> {
@@ -78,7 +107,7 @@ function withLimit<T>(p: Promise<T>, fallback: T): Promise<T> {
   });
 }
 
-function tell(message: { type: "signed-in"; userId: string } | { type: "signed-out" }) {
+function tell(message: TabMessage) {
   try { channel?.postMessage(message); } catch { /* other tabs will notice at their next check */ }
 }
 
@@ -117,8 +146,8 @@ function save() {
       // another tab may have signed somebody else in since: then this tab must not write
       if ((await store.get<string>("meta", "lastAccount")) !== user) return;
       await store.put("saved", rowKey(user), { v: 1, savedAt: Date.now(), state } satisfies Saved);
-    } catch {
-      unavailable();   // blocked or full: keep working without saving
+    } catch (e) {
+      unavailable(e);   // blocked or full: keep working without saving
     }
   });
 }
@@ -128,14 +157,22 @@ function purgeMemory() {
   hydratedFor = null;
 }
 
-/** Another tab signed out or signed somebody else in: this tab stops saving and drops what it holds. */
-function otherTabChanged(msg: { type: "signed-in"; userId: string } | { type: "signed-out" }) {
+/** Another tab signed out or signed somebody else in: this tab stops saving, drops what it holds and stops showing that
+ *  person. It must work without signal too, so nothing here waits for the server. */
+function otherTabChanged(msg: TabMessage) {
   if (msg.type === "signed-in" && (!current || msg.userId === current)) return;
+  const mine = current;
   stopSaving();
   ended = true;       // the other tab already did the clearing: a 401 here must not start it again
   current = null;
   purgeMemory();
-  void client?.invalidateQueries({ queryKey: ["me"] });
+  const qc = client;
+  if (msg.type === "signed-in") { window.location.reload(); return; }   // somebody else: start again as that account
+  if (!qc) return;
+  // "signed out" about another account than this tab's (a tab left behind noticed the change): ask who is signed in
+  if (msg.userId && mine && msg.userId !== mine) { void qc.invalidateQueries({ queryKey: ["me"] }); return; }
+  // signed out: the screens that need an account go to the sign-in page at once
+  void qc.cancelQueries({ queryKey: ["me"] }).then(() => { qc.setQueryData(["me"], null); });
 }
 
 /** Call once from main.tsx. */
@@ -162,17 +199,17 @@ export function startOfflineSaving(qc: QueryClient): void {
   void enqueue(async () => {
     const last = await store.get<string>("meta", "lastAccount");
     if (!last) return;
-    const row = await store.get<Saved>("saved", rowKey(last));
-    if (!isFresh(row)) { await store.del("saved", rowKey(last)); await store.del("meta", "lastAccount"); }
+    if (!(await isFresh(last, await store.get<Saved>("saved", rowKey(last))))) await forgetSaved(last);
   });
 }
 
-/** The server (or the saved copy, offline) says who is signed in. Puts back that account's saved data. Never throws. */
-export async function accountSignedIn(me: { id: string }): Promise<void> {
+/** The server (`confirmed`) or the saved copy (offline) says who is signed in. Puts back that account's saved data. Never throws. */
+export async function accountSignedIn(me: { id: string }, confirmed = false): Promise<void> {
   const qc = client;
   if (!qc) return;
   const before = current;
-  await withLimit((async () => {
+  // on the same serial chain as the start-up clean-up and the wipes, so none of them runs in the middle of another
+  await withLimit(enqueue(async () => {
     try {
       if (current && current !== me.id) purgeMemory();   // another account in this tab: nothing of the last one stays in memory
       const last = await store.get<string>("meta", "lastAccount");
@@ -188,7 +225,7 @@ export async function accountSignedIn(me: { id: string }): Promise<void> {
       if (hydratedFor !== me.id) {
         const row = await store.get<Saved>("saved", rowKey(me.id));
         if (row) {
-          if (isFresh(row) && row.v === 1 && meIdOf(row.state) === me.id) {
+          if ((await isFresh(me.id, row)) && row.v === 1 && meIdOf(row.state) === me.id) {
             const queries = row.state.queries.filter((q) => q.queryKey[0] !== "me" && SAVED_KEYS.has(String(q.queryKey[0])));
             hydrate(qc, { ...row.state, queries });   // keeps anything newer that is already in memory
           } else {
@@ -196,10 +233,12 @@ export async function accountSignedIn(me: { id: string }): Promise<void> {
           }
         }
       }
-    } catch {
-      unavailable();
+      // after the old date was judged above
+      if (confirmed) await store.put("meta", "confirmed", { userId: me.id, at: Date.now() } satisfies Confirmed);
+    } catch (e) {
+      unavailable(e);
     }
-  })(), undefined);
+  }), undefined);
   hydratedFor = me.id;
   current = me.id;
   ended = false;
@@ -216,14 +255,14 @@ export async function cachedMe<T extends { id: string }>(): Promise<T | null> {
       const last = await store.get<string>("meta", "lastAccount");
       if (!last) return null;
       const row = await store.get<Saved>("saved", rowKey(last));
-      if (!isFresh(row)) {
-        await store.del("saved", rowKey(last)); await store.del("meta", "lastAccount");
+      if (!row || !(await isFresh(last, row))) {
+        await forgetSaved(last);
         return null;
       }
       const me = row.state?.queries?.find((q) => q.queryKey[0] === "me")?.state.data as T | undefined;
       return me && typeof me.id === "string" && me.id === last ? me : null;
-    } catch {
-      unavailable();
+    } catch (e) {
+      unavailable(e);
       return null;
     }
   })(), null);
@@ -244,28 +283,31 @@ export function sessionEnded(): void {
   ended = true;
   stopSaving();
   const user = current;
-  tell({ type: "signed-out" });
+  tell({ type: "signed-out", userId: user });
   void enqueue(async () => {
     const marker = await store.get<{ userId: string; until: number }>("meta", "keptQueue");
     const last = await store.get<string>("meta", "lastAccount");
     const id = user ?? last ?? marker?.userId ?? null;
     await store.purgeRows((s, key) => !(s === "queue" && id && key.startsWith(`${id}:`)));
     await store.del("meta", "lastAccount");
+    await store.del("meta", "confirmed");
     if (id && marker?.userId !== id) await store.put("meta", "keptQueue", { userId: id, until: Date.now() + KEEP_QUEUE_MS });
   });
 }
 
 /** The person signed out, signed out everywhere or deleted the account: everything saved goes, queue included. */
 export async function clearSavedData(): Promise<void> {
+  const user = current;
   ended = true;
   stopSaving();
   current = null;
   hydratedFor = null;
-  tell({ type: "signed-out" });
+  tell({ type: "signed-out", userId: user });
   await withLimit(enqueue(async () => {
     await store.purgeRows(() => true);
     await store.del("meta", "lastAccount");
     await store.del("meta", "keptQueue");
+    await store.del("meta", "confirmed");
   }), undefined);
 }
 

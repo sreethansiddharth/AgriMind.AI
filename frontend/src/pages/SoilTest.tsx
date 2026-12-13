@@ -153,7 +153,7 @@ export default function SoilTest() {
     <div className="space-y-4">
       <PageHeader title="Soil test" subtitle="Enter the results from your soil test. The Crop Advisor then uses your measured pH, salts and soil type instead of satellite guesses, so its advice fits your own soil." />
       <SavedNote query={tests.data ? tests : farms} />
-      {farms.isLoading ? <Spinner /> : !farms.data?.items.length ? (
+      {farms.isLoading ? <Spinner /> : farms.error && !farms.data ? <ErrorNotice error={farms.error} /> : !farms.data?.items.length ? (
         <Empty title="Add a farm first" icon={<FlaskConical className="h-10 w-10" />}>Soil tests are saved against a field on your farm. <Link to="/farms" className="font-semibold underline">Go to Farms</Link></Empty>
       ) : (
         <>
@@ -209,7 +209,7 @@ export default function SoilTest() {
             <Card title={`Results for ${field.name}`}>
               <p className="mb-3 text-xs text-gray-500">{tests.data?.note} The Crop Advisor uses the newest test saved for the farm.</p>
               <ErrorNotice error={del.error} />
-              {tests.isLoading ? <Spinner /> : !tests.data?.items.length ? (
+              {tests.isLoading ? <Spinner /> : tests.error && !tests.data ? <ErrorNotice error={tests.error} /> : !tests.data?.items.length ? (
                 <p className="text-sm text-gray-600">No soil tests yet for this field. Your nearest soil-testing lab or KVK can test a sample (see <Link to="/directory" className="underline">Help &amp; Experts</Link>).</p>
               ) : (
                 <div className="space-y-4">

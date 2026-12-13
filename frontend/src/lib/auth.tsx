@@ -81,7 +81,7 @@ export function useMe() {
         const me = await api<Me>("/auth/me");
         // not an account (a hotspot's page, an empty answer): no connection, and nothing saved may change
         if (!isMe(me)) throw new ApiError(0, "network_error", "No connection. Check your internet and try again.");
-        await accountSignedIn(me);   // puts back this account's saved data; removes another account's
+        await accountSignedIn(me, true);   // puts back this account's saved data; removes another account's
         return me;
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
