@@ -363,6 +363,108 @@ cache it for long: while an old copy is served, updates do not reach devices.
 iPhone, a real Android phone, other browsers, the browser's permission question, how the operating system shows the notification, what happens
 when you tap it, and a phone connected through a tunnel.
 
+## Offline use
+
+After AgriMind has been opened once with a signal (over HTTPS, or on `localhost`), the built app opens again without one. A bar at the top
+says you are offline. You cannot sign in offline: it works only for the account already signed in on that phone.
+
+### What works without signal
+
+- **Looking at what you have already opened:** Home, your farms and their tabs (including calendar, weather, irrigation, money and soil tests),
+  crop lists, members, your plant cases and market prices. Only pages you opened while connected are there. Pages showing this saved copy say
+  "Saved on this phone, last updated …"; it can be out of date.
+- **Making five kinds of entry:** marking a task done, recording an irrigation, adding an expense or income, saving a soil test, and starting a
+  new plant check with photos. The form must be reachable from saved information, so open it once with a signal first.
+
+### What does not
+
+- Editing or deleting saved records, adding farms, fields or tasks, and other changes. Most of these controls are switched off.
+- Everything AI: the Crop Advisor, the Plant Doctor's photo analysis, the farm assistant and reading a soil card photo. Nothing is guessed offline.
+- New translation, maps and satellite pictures.
+- Pages that are not saved on the phone, such as notifications, the shop, support and the admin screens. Photos already on a plant case are not
+  kept for offline viewing.
+- A soil test for a farm that has no field yet: the field has to be created first, which needs a signal.
+
+### How waiting entries are sent
+
+An entry is kept on the phone only when the server cannot be reached; if the server answers with an error, the form shows it as usual. A bar
+shows how many entries are waiting (also when you are back online), with **Send now** and a list that can be opened.
+
+Entries are sent when the app starts or you sign in, when the signal returns, on a retry timer and when you press **Send now**. **The app has to
+be open.** They go one at a time, oldest first, although one the server has asked to wait is passed over until its turn. Each step is sent with
+its own key, so a resend after a lost answer does not make a second record. Marking a task done twice changes nothing.
+
+| Entry | What is sent |
+|---|---|
+| Task done | The task is marked done |
+| Irrigation record | The record, on its field |
+| Expense or income | The record, on its farm |
+| Soil test | The readings, on their field |
+| Plant check | The case, then the photos one by one, then the request to analyse them |
+
+- **Server busy or failing:** the entry waits and is tried again. After 10 server errors it is marked not accepted; **Send now** tries it again.
+- **Not accepted:** if the server refuses an entry (for example, the farm was removed), it stays in the list with the server's message. It is not
+  sent again. Note what you need, discard it and enter it again.
+- **Discard** removes a waiting or rejected entry and its photos from the phone at once, without asking. If a plant check was partly sent, the
+  case already on the server stays there.
+
+### What is stored, and for how long
+
+Saved pages and waiting entries are in the browser's IndexedDB (`agrimind_offline`), filed under the account that made them; the app files are
+in the browser's cache, which never holds anything from `/api/`. The saved information includes your profile, farm members' details and
+plant cases, and the app does not encrypt it: lock the phone, and sign out on a shared one.
+
+- **Saved pages** are dropped 7 days after the app last saved them. Using the app, even offline, saves them again, so this means about 7 days
+  without use.
+- **Waiting entries** do not expire by age while you stay signed in. At most 50 can be on the phone (rejected ones count), with at most 200 MB of
+  photos between them; a plant check takes up to 6 photos of up to 10 MB each.
+- **Rejected entries** are removed 30 days after they were rejected.
+- The browser can delete all of this itself, for example when the phone runs short of space or you clear site data.
+
+### Signing out
+
+- If entries have not been sent, **Sign out**, **Sign out everywhere** and **Delete my account** first ask whether to lose them. Going ahead removes
+  the saved pages and the entries from the phone.
+- **Signing out offline** clears the phone at once, but the server cannot be told yet: the session stays valid there until the app is opened
+  again with a signal, which finishes the sign-out before anything else is requested.
+- **If the session expires**, saved pages are removed at once. Waiting entries are kept for 7 days for the same account: sign in within that time
+  and they are sent. After that they are removed at the next sign-in.
+- **If a different account signs in** on the phone, the earlier account's saved pages and waiting entries are deleted without asking.
+
+### Deploying
+
+- Serve the built app (`npm run build`, folder `frontend/dist`) **over HTTPS, from the site root**, with the API on the same address under `/api/`.
+  The service worker `/sw.js` can only control the app from there.
+- Do not let the web host or a CDN cache `index.html` or `sw.js` for long, or phones keep getting the old version.
+- `/index.html` must answer directly, not with a redirect (some hosts redirect it to `/`), or the app is not saved for offline.
+- After a new version, a part of the app that loads only when needed (the 3D map) is fetched again the next time it is used online.
+
+### How to test it
+
+Use the built app: `npm run dev` does not save the app files for offline use. With the backend running:
+
+```bash
+cd frontend
+npm run build
+npm run preview    # open the address it prints, normally http://localhost:4173
+```
+
+1. Sign in, then open the pages and forms you want to try.
+2. Switch the browser to offline (developer tools → Network → Offline) and reload. The app should open with the offline bar.
+3. Make an entry and check that it is listed as waiting.
+4. Switch offline off. The entry should be sent and appear once.
+
+### Known limits
+
+- No editing offline, and no AI offline.
+- **Nothing is sent while the app is closed.** Background Sync exists only in some browsers, and even there it only wakes an AgriMind window that
+  is still open.
+- The server remembers an entry's key for 24 hours. If an entry reached the server but the answer was lost, and the phone only resends it more
+  than a day later, it can be recorded twice.
+- Private windows and very old phones may get no offline saving: the browser has to support service workers and IndexedDB, and a private window
+  keeps nothing once it is closed.
+- **Not tried on a real phone.** It has been checked only in a headless browser on a computer, and the frontend has no automated tests.
+
 ## Before going live
 
 A checklist for the person deploying. Nothing here is done by the repository; the server only refuses to start unsafely (item 1).
