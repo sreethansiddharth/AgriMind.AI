@@ -3,6 +3,7 @@ import { Building2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Stat, Tabs, useAction } from "../components/ui";
+import { WriteHint } from "../components/SavedNote";
 import { api, ApiError } from "../lib/api";
 import { confirmToast } from "../lib/toast";
 import { INDIAN_STATES, fmtDate, label } from "../lib/util";
@@ -31,8 +32,9 @@ export default function Organisations() {
   const refresh = () => { qc.invalidateQueries({ queryKey: ["orgs"] }); qc.invalidateQueries({ queryKey: ["me"] }); };
   return (
     <>
+      <WriteHint />
       <PageHeader title="Organisations" subtitle="FPOs, cooperatives and companies you belong to."
-        actions={!creating && <Button onClick={() => setCreating(true)}>Create organisation</Button>} />
+        actions={!creating && <Button needsSignal onClick={() => setCreating(true)}>Create organisation</Button>} />
       {creating && (
         <Card title="New organisation" className="mb-4">
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); create.run(async () => {
@@ -44,7 +46,7 @@ export default function Organisations() {
             <Select label="State" value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })} options={INDIAN_STATES} placeholder="—" />
             <Input label="District" value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} />
             <div className="sm:col-span-2"><ErrorNotice error={create.error} /></div>
-            <div className="flex gap-2"><Button type="submit" busy={create.busy}>Create</Button><Button type="button" variant="ghost" onClick={() => setCreating(false)}>Cancel</Button></div>
+            <div className="flex gap-2"><Button needsSignal type="submit" busy={create.busy}>Create</Button><Button type="button" variant="ghost" onClick={() => setCreating(false)}>Cancel</Button></div>
           </form>
         </Card>
       )}
@@ -58,8 +60,8 @@ export default function Organisations() {
               <div className="mt-3 space-y-2">
                 <p className="text-sm">You've been invited as <strong>{label(o.my_role)}</strong>. Joining does not share your farms; you choose which farms to share later.</p>
                 <div className="flex gap-2">
-                  <Button busy={respond.busy} onClick={() => respond.run(async () => { await api(`/organisations/${o.id}/invitation`, { body: { accept: true } }); refresh(); })}>Accept</Button>
-                  <Button variant="secondary" busy={respond.busy} onClick={() => respond.run(async () => { await api(`/organisations/${o.id}/invitation`, { body: { accept: false } }); refresh(); })}>Decline</Button>
+                  <Button needsSignal busy={respond.busy} onClick={() => respond.run(async () => { await api(`/organisations/${o.id}/invitation`, { body: { accept: true } }); refresh(); })}>Accept</Button>
+                  <Button needsSignal variant="secondary" busy={respond.busy} onClick={() => respond.run(async () => { await api(`/organisations/${o.id}/invitation`, { body: { accept: false } }); refresh(); })}>Decline</Button>
                 </div>
               </div>
             ) : <Link to={`/organisations/${o.id}`} className="mt-3 inline-block"><Button variant="secondary">Open</Button></Link>}
@@ -88,6 +90,7 @@ export function OrgDetail() {
   ];
   return (
     <>
+      <WriteHint />
       <PageHeader title={o.name} subtitle={<>{label(o.kind)} · {o.linked_farms} shared farm(s)</>} />
       {tabs.length === 0 ? <Notice>You are a member. Share a farm with this organisation from the farm's Settings tab so its staff can support you.</Notice> : (
         <>
@@ -156,7 +159,7 @@ function OrgMembers({ org, onChange }: { org: any; onChange: () => void }) {
         }); }}>
           <Input label="Email" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
           <Select label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} options={ROLES} />
-          <div className="flex items-end"><Button type="submit" busy={invite.busy}>Invite</Button></div>
+          <div className="flex items-end"><Button needsSignal type="submit" busy={invite.busy}>Invite</Button></div>
           <div className="sm:col-span-3">{msg && <Notice tone="success">{msg}</Notice>}<MfaHint error={invite.error} /></div>
         </form>
         <p className="text-xs text-gray-500">Farmers must accept the invitation, and then choose which of their farms to share.</p>
@@ -172,7 +175,7 @@ function OrgMembers({ org, onChange }: { org: any; onChange: () => void }) {
                 onChange={(e) => act.run(async () => { await api(`/organisations/${org.id}/members/${m.id}`, { method: "PATCH", body: { role: e.target.value } }); onChange(); })}>
                 {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
-              <Button variant="ghost" onClick={async () => (await confirmToast({ title: `Remove ${m.display_name}?`, description: "They will lose access to this organisation.", confirmLabel: "Remove", danger: true })) && act.run(async () => { await api(`/organisations/${org.id}/members/${m.id}`, { method: "DELETE" }); onChange(); })}>Remove</Button>
+              <Button needsSignal variant="ghost" onClick={async () => (await confirmToast({ title: `Remove ${m.display_name}?`, description: "They will lose access to this organisation.", confirmLabel: "Remove", danger: true })) && act.run(async () => { await api(`/organisations/${org.id}/members/${m.id}`, { method: "DELETE" }); onChange(); })}>Remove</Button>
             </div>
           </li>
         ))}</ul>

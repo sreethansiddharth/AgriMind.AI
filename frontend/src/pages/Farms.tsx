@@ -149,7 +149,7 @@ export function FarmForm({ initial, onSaved, submitLabel = "Save farm" }: { init
           return { ...s, area_unit: unit, total_area: (m2 / per[unit]).toFixed(2) };
         })} />
       <UpgradeAwareError error={error} />
-      <Button type="submit" busy={busy}>{submitLabel}</Button>
+      <Button type="submit" needsSignal busy={busy}>{submitLabel}</Button>
     </form>
   );
 }
@@ -171,7 +171,7 @@ export default function Farms() {
   return (
     <>
       <PageHeader title="Farms" subtitle="Your farms and the farms shared with you."
-        actions={!creating && <Button onClick={() => setParams({ new: "1" })} disabled={!me?.verified}><Plus className="h-4 w-4" />Add farm</Button>} />
+        actions={!creating && <Button needsSignal onClick={() => setParams({ new: "1" })} disabled={!me?.verified}><Plus className="h-4 w-4" />Add farm</Button>} />
       <SavedNote query={q} />
       {creating && (
         <Card title="New farm" className="mb-5">

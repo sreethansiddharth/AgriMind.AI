@@ -152,7 +152,7 @@ export function ExpertApply() {
         </Section>
 
         <ErrorNotice error={error} />
-        <Button type="submit" busy={busy} disabled={!verified && (!form.declaration || !hasGovt || !form.expertise.length)}>
+        <Button needsSignal type="submit" busy={busy} disabled={!verified && (!form.declaration || !hasGovt || !form.expertise.length)}>
           {verified ? "Save profile" : p ? "Update application" : "Send application"}
         </Button>
       </form>
@@ -271,7 +271,7 @@ export function TriageQueue({ title = "Cases waiting for an expert" }: { title?:
               <option value="">Choose expert</option>
               {(experts.data?.items ?? []).map((x: any) => <option key={x.user_id} value={x.user_id}>{x.full_name}</option>)}
             </select>
-            <Button variant="secondary" disabled={!pick[c.id]} onClick={() => run(async () => { await api(`/expert-cases/${c.id}/assign`, { body: { expert_user_id: pick[c.id] } }); qc.invalidateQueries({ queryKey: ["queue"] }); })}>Assign</Button>
+            <Button needsSignal variant="secondary" disabled={!pick[c.id]} onClick={() => run(async () => { await api(`/expert-cases/${c.id}/assign`, { body: { expert_user_id: pick[c.id] } }); qc.invalidateQueries({ queryKey: ["queue"] }); })}>Assign</Button>
           </li>
         ))}</ul>
       )}

@@ -4,9 +4,11 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Calendar from "../components/Calendar";
 import FarmLandCard from "../components/FarmLandCard";
-import { SavedNote } from "../components/SavedNote";
+import { QueuedNote, SavedNote, WriteHint } from "../components/SavedNote";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Tabs, Textarea, statusTone, useAction } from "../components/ui";
 import { api } from "../lib/api";
+import { submitOrQueue } from "../lib/offline/queue";
+import { useOnline } from "../lib/offline/status";
 import { confirmToast } from "../lib/toast";
 import { useMe } from "../lib/auth";
 import { localToday } from "../lib/calendar";
@@ -71,14 +73,15 @@ function Overview({ farm }: { farm: any }) {
   };
   return (
     <div className="space-y-4">
-      {can("field.manage") && !addingField && <Button variant="secondary" onClick={() => setAddingField(true)}><Plus className="h-4 w-4" />Add field</Button>}
+      <WriteHint />
+      {can("field.manage") && !addingField && <Button variant="secondary" needsSignal onClick={() => setAddingField(true)}><Plus className="h-4 w-4" />Add field</Button>}
       {addingField && <Card title="New field"><FieldForm farm={farm} onDone={() => { setAddingField(false); refresh(); }} /></Card>}
       {farm.fields.length === 0 && !addingField && <Empty title="No fields yet">Split your farm into fields (plots) so each crop can be tracked separately.</Empty>}
       {farm.fields.map((f: any) => {
         const cycles = farm.crop_cycles.filter((c: any) => c.field_id === f.id);
         return (
           <Card key={f.id} title={<>{f.name} <span className="text-sm font-normal text-gray-500">{f.area ? `${f.area} ${f.area_unit}` : ""}</span></>}
-            actions={can("crop.manage") && <Button variant="ghost" onClick={() => setCycleFor(f.id)}><Plus className="h-4 w-4" />Add crop</Button>}>
+            actions={can("crop.manage") && <Button variant="ghost" needsSignal onClick={() => setCycleFor(f.id)}><Plus className="h-4 w-4" />Add crop</Button>}>
             <p className="mb-2 text-sm text-gray-600">Irrigation: {label(f.irrigation_method)} · Soil: {label(f.soil_type ?? farm.soil_type)}</p>
             {cycleFor === f.id && <div className="mb-4 rounded-lg border border-leaf-100 p-3"><CycleForm farm={farm} fieldId={f.id} onDone={() => { setCycleFor(null); refresh(); }} /></div>}
             {cycles.length === 0 ? <p className="text-sm text-gray-500">No crops recorded.</p> : (
@@ -112,7 +115,7 @@ function FieldForm({ farm, onDone }: { farm: any; onDone: () => void }) {
       </div>
       <Textarea label="Notes" value={f.notes} onChange={(e) => set("notes", e.target.value)} />
       <UpgradeAwareError error={error} />
-      <div className="flex gap-2"><Button type="submit" busy={busy}>Save field</Button><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>
+      <div className="flex gap-2"><Button type="submit" needsSignal busy={busy}>Save field</Button><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>
     </form>
   );
 }
@@ -137,7 +140,7 @@ function CycleForm({ farm, fieldId, onDone }: { farm: any; fieldId: string; onDo
         <Select label="Status" value={f.status} onChange={(e) => set("status", e.target.value)} options={[{ value: "active", label: "Growing now" }, { value: "planned", label: "Planned" }]} />
       </div>
       <ErrorNotice error={error} />
-      <div className="flex gap-2"><Button type="submit" busy={busy}>Save crop</Button><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>
+      <div className="flex gap-2"><Button type="submit" needsSignal busy={busy}>Save crop</Button><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>
     </form>
   );
 }
@@ -179,10 +182,10 @@ function CycleRow({ farm, cycle, onChange }: { farm: any; cycle: any; onChange: 
         </div>
         {canChange && !editing && (
           <div className="flex flex-wrap gap-1">
-            {cycle.status === "planned" && <Button variant="ghost" busy={busy} aria-label={`Mark ${cycle.crop_name} as sown`} onClick={markSown}>Mark as sown</Button>}
-            {cycle.status === "active" && <Button variant="ghost" onClick={() => setEditing("harvest")}>Record harvest</Button>}
-            <Button variant="ghost" aria-label={`Change sowing date of ${cycle.crop_name}`} onClick={() => { setSown(cycle.sowing_date ?? ""); setEditing("sowing"); }}>Change sowing date</Button>
-            <Button variant="ghost" busy={busy} aria-label={`Abandon crop ${cycle.crop_name}`} onClick={abandon}>Abandon crop</Button>
+            {cycle.status === "planned" && <Button variant="ghost" needsSignal busy={busy} aria-label={`Mark ${cycle.crop_name} as sown`} onClick={markSown}>Mark as sown</Button>}
+            {cycle.status === "active" && <Button variant="ghost" needsSignal onClick={() => setEditing("harvest")}>Record harvest</Button>}
+            <Button variant="ghost" needsSignal aria-label={`Change sowing date of ${cycle.crop_name}`} onClick={() => { setSown(cycle.sowing_date ?? ""); setEditing("sowing"); }}>Change sowing date</Button>
+            <Button variant="ghost" needsSignal busy={busy} aria-label={`Abandon crop ${cycle.crop_name}`} onClick={abandon}>Abandon crop</Button>
           </div>
         )}
       </div>
@@ -212,6 +215,7 @@ function CycleRow({ farm, cycle, onChange }: { farm: any; cycle: any; onChange: 
 
 function WeatherTab({ farm }: { farm: any }) {
   const qc = useQueryClient();
+  const online = useOnline();
   const q = useQuery({ queryKey: ["weather", farm.id], queryFn: () => api(`/weather/farms/${farm.id}`), staleTime: 5 * 60_000 });
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
@@ -234,12 +238,12 @@ function WeatherTab({ farm }: { farm: any }) {
         <Notice key={a.id} tone={a.severity === "warning" ? "error" : "warn"} title={a.title}>
           <p>{a.message}</p>
           <p className="mt-1 text-xs">Source: {a.source}</p>
-          {!a.acknowledged_at ? <button className="mt-2 text-sm font-semibold underline" onClick={() => ack(a.id)}>Mark as seen</button> : <p className="mt-1 text-xs">Seen {fmtDate(a.acknowledged_at, true)}</p>}
+          {!a.acknowledged_at ? <button className="mt-2 text-sm font-semibold underline disabled:opacity-50" disabled={!online} title={online ? undefined : "Needs a signal"} onClick={() => ack(a.id)}>Mark as seen</button> : <p className="mt-1 text-xs">Seen {fmtDate(a.acknowledged_at, true)}</p>}
         </Notice>
       ))}
       {w.current?.temperature_2m != null && (
         <Card title={<span className="flex items-center justify-between gap-2">Now
-          <button type="button" onClick={refresh} disabled={refreshing} className="flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />Refresh</button></span>}>
+          <button type="button" onClick={refresh} disabled={refreshing || !online} title={online ? undefined : "Needs a signal"} className="flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />Refresh</button></span>}>
           <div className="flex flex-wrap gap-6 text-sm">
             <span className="flex items-center gap-1"><Thermometer className="h-4 w-4" />{w.current.temperature_2m}°C</span>
             <span className="flex items-center gap-1"><Droplets className="h-4 w-4" />{w.current.relative_humidity_2m}% humidity</span>
@@ -309,11 +313,12 @@ function IrrigationPanel({ farm, fieldId }: { farm: any; fieldId: string }) {
   const advise = useAction();
   const rec = useAction();
   const [r, setR] = useState({ irrigated_on: today(), amount_mm: "", duration_minutes: "", notes: "" });
+  const [queued, setQueued] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ["irrigation", fieldId] });
   const latest = q.data?.latest;
   const decisionText: Record<string, string> = { irrigate: "Irrigation likely needed", hold: "No irrigation needed yet", insufficient_data: "More information needed", not_applicable: "Not applicable" };
   return (
-    <Card title="Irrigation advice" actions={<Button variant="secondary" busy={advise.busy} onClick={() => advise.run(async () => { await api(`/irrigation/fields/${fieldId}/recommendation`, { method: "POST" }); refresh(); })}>Check now</Button>}>
+    <Card title="Irrigation advice" actions={<Button variant="secondary" needsSignal busy={advise.busy} onClick={() => advise.run(async () => { await api(`/irrigation/fields/${fieldId}/recommendation`, { method: "POST" }); refresh(); })}>Check now</Button>}>
       <SavedNote query={q} />
       <UpgradeAwareError error={advise.error} />
       {q.isLoading ? <Spinner /> : latest ? (
@@ -331,16 +336,20 @@ function IrrigationPanel({ farm, fieldId }: { farm: any; fieldId: string }) {
 
       {farm.permissions.includes("irrigation.manage") && (
         <form className="mt-5 grid gap-2 border-t pt-4 sm:grid-cols-5" onSubmit={(e) => { e.preventDefault(); rec.run(async () => {
-          await api(`/irrigation/fields/${fieldId}/records`, { body: { irrigated_on: r.irrigated_on, amount_mm: r.amount_mm ? Number(r.amount_mm) : null, duration_minutes: r.duration_minutes ? Number(r.duration_minutes) : null, notes: r.notes || null, recommendation_id: latest?.id ?? null } });
-          setR({ irrigated_on: today(), amount_mm: "", duration_minutes: "", notes: "" }); refresh();
+          const body = { irrigated_on: r.irrigated_on, amount_mm: r.amount_mm ? Number(r.amount_mm) : null, duration_minutes: r.duration_minutes ? Number(r.duration_minutes) : null, notes: r.notes || null, recommendation_id: latest?.id ?? null };
+          const out = await submitOrQueue("irrigation", { fieldId, body }, `Irrigation record, ${fmtDate(r.irrigated_on)}`,
+            (key) => api(`/irrigation/fields/${fieldId}/records`, { body, idempotencyKey: key }));
+          setR({ irrigated_on: today(), amount_mm: "", duration_minutes: "", notes: "" });
+          setQueued(out.queued);
+          if (!out.queued) refresh();
         }); }}>
           <p className="text-sm font-semibold sm:col-span-5">Record an irrigation (improves future advice)</p>
-          <Input label="Date" type="date" max={today()} value={r.irrigated_on} onChange={(e) => setR({ ...r, irrigated_on: e.target.value })} />
+          <Input label="Date" type="date" max={today()} value={r.irrigated_on} onChange={(e) => { setQueued(false); setR({ ...r, irrigated_on: e.target.value }); }} />
           <Input label="Amount (mm)" type="number" min="0" value={r.amount_mm} onChange={(e) => setR({ ...r, amount_mm: e.target.value })} />
           <Input label="Duration (min)" type="number" min="0" value={r.duration_minutes} onChange={(e) => setR({ ...r, duration_minutes: e.target.value })} />
           <Input label="Notes" value={r.notes} onChange={(e) => setR({ ...r, notes: e.target.value })} />
           <div className="flex items-end"><Button type="submit" busy={rec.busy}>Save</Button></div>
-          <div className="sm:col-span-5"><ErrorNotice error={rec.error} /></div>
+          <div className="sm:col-span-5"><ErrorNotice error={rec.error} /><QueuedNote show={queued} /></div>
         </form>
       )}
       {q.data?.records?.length > 0 && (
@@ -361,18 +370,22 @@ function SoilPanel({ farm, fieldId }: { farm: any; fieldId: string }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["soil", fieldId], queryFn: () => api("/soil-tests", { query: { field_id: fieldId } }) });
   const [adding, setAdding] = useState(false);
+  const [queued, setQueued] = useState(false);
   const [f, setF] = useState<Record<string, string>>({ sample_date: today(), lab_name: "", source: "soil_health_card" });
   const { busy, error, run } = useAction();
   return (
     <Card title="Soil tests" actions={farm.permissions.includes("soil.manage") && !adding && <Button variant="secondary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add result</Button>}>
       <SavedNote query={q} />
       <p className="mb-3 text-xs text-gray-500">{q.data?.note}</p>
+      <QueuedNote show={queued} />
       {adding && (
         <form className="mb-4 space-y-3 rounded-lg border border-leaf-100 p-3" onSubmit={(e) => { e.preventDefault(); run(async () => {
           const body: Record<string, unknown> = { field_id: fieldId, sample_date: f.sample_date, lab_name: f.lab_name || null, source: f.source };
           SOIL_FIELDS.forEach(([k]) => { if (f[k]) body[k] = Number(f[k]); });
-          await api("/soil-tests", { body });
-          setAdding(false); qc.invalidateQueries({ queryKey: ["soil", fieldId] });
+          const out = await submitOrQueue("soil_test", { body }, `Soil test, ${fmtDate(f.sample_date)}`, (key) => api("/soil-tests", { body, idempotencyKey: key }));
+          setAdding(false); setQueued(out.queued);
+          setF({ sample_date: today(), lab_name: "", source: "soil_health_card" });
+          if (!out.queued) qc.invalidateQueries({ queryKey: ["soil", fieldId] });
         }); }}>
           <div className="grid gap-3 sm:grid-cols-3">
             <Input label="Sample date" type="date" max={today()} value={f.sample_date} onChange={(e) => setF({ ...f, sample_date: e.target.value })} required />
@@ -409,6 +422,7 @@ function MoneyTab({ farm }: { farm: any }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["finance", farm.id], queryFn: () => api(`/farms/${farm.id}/finance`) });
   const [f, setF] = useState({ kind: "expense", category: "seeds", amount: "", record_date: today(), crop_cycle_id: "", description: "" });
+  const [queued, setQueued] = useState(false);
   const { busy, error, run } = useAction();
   if (q.isLoading) return <Spinner />;
   if (q.error) return <ErrorNotice error={q.error} />;
@@ -426,8 +440,11 @@ function MoneyTab({ farm }: { farm: any }) {
       {farm.permissions.includes("finance.manage") && (
         <Card title="Add a record">
           <form className="grid gap-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); run(async () => {
-            await api(`/farms/${farm.id}/finance`, { body: { ...f, amount: Number(f.amount), crop_cycle_id: f.crop_cycle_id || null, description: f.description || null } });
-            setF({ ...f, amount: "", description: "" }); qc.invalidateQueries({ queryKey: ["finance", farm.id] });
+            const body = { ...f, amount: Number(f.amount), crop_cycle_id: f.crop_cycle_id || null, description: f.description || null };
+            const out = await submitOrQueue("finance", { farmId: farm.id, body }, `${f.kind === "income" ? "Income" : "Expense"} of ${fmtINR(Number(f.amount))}, ${fmtDate(f.record_date)}`,
+              (key) => api(`/farms/${farm.id}/finance`, { body, idempotencyKey: key }));
+            setF({ ...f, amount: "", description: "" }); setQueued(out.queued);
+            if (!out.queued) qc.invalidateQueries({ queryKey: ["finance", farm.id] });
           }); }}>
             <Select label="Type" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, category: d.categories[e.target.value][0] })} options={[{ value: "expense", label: "Expense" }, { value: "income", label: "Income" }]} />
             <Select label="Category" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} options={cats.map((c: string) => ({ value: c, label: label(c) }))} />
@@ -436,7 +453,7 @@ function MoneyTab({ farm }: { farm: any }) {
             <Select label="Crop" value={f.crop_cycle_id} onChange={(e) => setF({ ...f, crop_cycle_id: e.target.value })} placeholder="Not linked"
               options={farm.crop_cycles.map((c: any) => ({ value: c.id, label: `${c.crop_name} (${c.sowing_date ?? c.status})` }))} />
             <Input label="Note" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
-            <div className="sm:col-span-3"><UpgradeAwareError error={error} /></div>
+            <div className="sm:col-span-3"><UpgradeAwareError error={error} /><QueuedNote show={queued} /></div>
             <div><Button type="submit" busy={busy}>Save</Button></div>
           </form>
         </Card>
@@ -493,7 +510,7 @@ function PeopleTab({ farm }: { farm: any }) {
             <Input label="Their AgriMind email" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
             <Select label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} options={[
               { value: "manager", label: "Manager — runs the farm, sees money" }, { value: "worker", label: "Worker — tasks and field work only" }, { value: "viewer", label: "Viewer — read only" }]} />
-            <div className="flex items-end"><Button type="submit" busy={busy}>Add</Button></div>
+            <div className="flex items-end"><Button type="submit" needsSignal busy={busy}>Add</Button></div>
             <div className="sm:col-span-3">{msg && <Notice tone="success">{msg}</Notice>}<UpgradeAwareError error={error} /></div>
           </form>
         </Card>
@@ -502,7 +519,7 @@ function PeopleTab({ farm }: { farm: any }) {
         {q.isLoading ? <Spinner /> : q.error ? <ErrorNotice error={q.error} /> : (
           <ul className="divide-y">{q.data.items.map((m: any) => (
             <li key={m.id} className="flex items-center justify-between py-2"><div translate="no"><p className="font-medium">{m.display_name}</p><p className="text-xs text-gray-500">{m.email}</p></div>
-              <div className="flex items-center gap-2"><Badge>{m.role}</Badge>{canManage && m.role !== "owner" && <Button variant="ghost" onClick={() => remove(m.id)}>Remove</Button>}</div></li>
+              <div className="flex items-center gap-2"><Badge>{m.role}</Badge>{canManage && m.role !== "owner" && <Button variant="ghost" needsSignal onClick={() => remove(m.id)}>Remove</Button>}</div></li>
           ))}</ul>
         )}
       </Card>
@@ -521,13 +538,14 @@ function SettingsTab({ farm }: { farm: any }) {
   const activeOrgs = (me?.organisations ?? []).filter((o) => o.status === "active");
   return (
     <div className="space-y-4">
+      <WriteHint />
       <Card title="Farm details"><FarmForm initial={farm} onSaved={() => qc.invalidateQueries({ queryKey: ["farm", farm.id] })} submitLabel="Save changes" /></Card>
       {isOwner && (
         <Card title="Share with an organisation (FPO / cooperative)">
           <p className="mb-3 text-sm text-gray-600">Organisation staff will be able to see this farm, its crops and plant cases to support you. They cannot see your money records unless they are organisation admins. You can stop sharing at any time.</p>
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-[240px] flex-1"><Select label="Organisation" value={org} onChange={(e) => setOrg(e.target.value)} placeholder="Not shared" options={activeOrgs.map((o) => ({ value: o.id, label: o.name }))} /></div>
-            <Button busy={link.busy} onClick={() => link.run(async () => { await api(`/farms/${farm.id}/organisation`, { body: { organisation_id: org || null } }); qc.invalidateQueries({ queryKey: ["farm", farm.id] }); })}>Save</Button>
+            <Button needsSignal busy={link.busy} onClick={() => link.run(async () => { await api(`/farms/${farm.id}/organisation`, { body: { organisation_id: org || null } }); qc.invalidateQueries({ queryKey: ["farm", farm.id] }); })}>Save</Button>
           </div>
           <ErrorNotice error={link.error} />
         </Card>
@@ -536,7 +554,7 @@ function SettingsTab({ farm }: { farm: any }) {
         <Card title="Delete farm">
           <p className="mb-3 text-sm text-gray-600">The farm will be hidden from everyone. Contact support within 30 days to restore it.</p>
           <ErrorNotice error={del.error} />
-          <Button variant="danger" busy={del.busy} onClick={async () => (await confirmToast({ title: `Delete ${farm.name}?`, description: "The farm will be hidden from everyone. Contact support within 30 days to restore it.", confirmLabel: "Delete farm", danger: true })) && del.run(async () => { await api(`/farms/${farm.id}`, { method: "DELETE" }); qc.invalidateQueries({ queryKey: ["farms"] }); nav("/farms"); })}>Delete farm</Button>
+          <Button variant="danger" needsSignal busy={del.busy} onClick={async () => (await confirmToast({ title: `Delete ${farm.name}?`, description: "The farm will be hidden from everyone. Contact support within 30 days to restore it.", confirmLabel: "Delete farm", danger: true })) && del.run(async () => { await api(`/farms/${farm.id}`, { method: "DELETE" }); qc.invalidateQueries({ queryKey: ["farms"] }); nav("/farms"); })}>Delete farm</Button>
         </Card>
       )}
     </div>

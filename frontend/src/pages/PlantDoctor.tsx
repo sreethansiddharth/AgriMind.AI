@@ -3,7 +3,8 @@ import { AlertTriangle, Camera, CheckCircle2, ExternalLink, ImagePlus, Mail, Map
 import { useEffect, useState } from "react";
 import { useKept, useKeptFiles } from "../lib/kept";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { NeedsSignal, SavedNote } from "../components/SavedNote";
+import { QueuedNote, SavedNote, WriteHint } from "../components/SavedNote";
+import { plantKeys, submitOrQueue } from "../lib/offline/queue";
 import { useOnline } from "../lib/offline/status";
 import { Badge, Button, Card, Checkbox, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Textarea, statusTone, useAction } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
@@ -47,6 +48,7 @@ export function CaseList() {
 
 function CaseCard({ c }: { c: any }) {
   const qc = useQueryClient();
+  const online = useOnline();
   const { busy, error, run } = useAction();
   return (
     <div className="relative">
@@ -60,7 +62,7 @@ function CaseCard({ c }: { c: any }) {
           <p className="mt-1 text-xs text-gray-500">Updated {fmtDate(c.updated_at)}</p>
         </div>
       </Link>
-      <button type="button" disabled={busy} aria-label={`Delete case ${c.case_number}`} title="Delete this case"
+      <button type="button" disabled={busy || !online} aria-label={`Delete case ${c.case_number}`} title={online ? "Delete this case" : "Needs a signal"}
         className="absolute right-2 top-2 rounded-full p-2 text-red-700 hover:bg-red-50 disabled:opacity-50"
         onClick={async () => {
           if (!(await confirmToast({ title: `Delete case ${c.case_number}?`, description: "All its photos and results will be deleted. This cannot be undone.", confirmLabel: "Delete case", danger: true }))) return;
@@ -129,6 +131,7 @@ export function NewCase() {
   const [stage, setStage] = useKept("plant.stage", "", { temporary: true });
   const [sending, setSending] = useKept("plant.sending", false, { temporary: true });
   const { busy, error, run } = useAction();
+  const [queued, setQueued] = useState(false);
 
   // A "check this farm" link wins over the farm left in the unfinished form, once: not again on every refresh.
   const [followed, setFollowed] = useKept("plant.followed", "");
@@ -148,17 +151,28 @@ export function NewCase() {
     setF((s) => ({ ...s, share_location: on }));
     if (on && navigator.geolocation) navigator.geolocation.getCurrentPosition((p) => setCoords({ lat: p.coords.latitude, lon: p.coords.longitude }), () => setF((s) => ({ ...s, share_location: false })));
   };
-  const submit = () => online && run(async () => {   // the analysis needs a signal: never faked offline
+  const submit = () => run(async () => {   // offline the case and its photos are kept on the phone; the analysis only runs once they are sent
     setSending(true);
+    setQueued(false);
     setStage("Creating case…");
+    const photos = await Promise.all(files.map(async (x) => ({ blob: await compressImage(x), name: x.name.replace(/\.\w+$/, ".jpg") })));
     const body: any = { farm_id: farmId, field_id: f.field_id || null, crop_cycle_id: f.crop_cycle_id || null, crop_code: f.crop_code || null,
       affected_part: f.affected_part, symptoms: f.symptoms || null, onset: f.onset, affected_share: f.affected_share, spreading_fast: f.spreading_fast,
       share_location: f.share_location && !!coords, latitude: coords?.lat ?? null, longitude: coords?.lon ?? null };
-    const c = await api("/disease-cases", { body }).catch((e) => { setSending(false); throw e; });
+    const out = await submitOrQueue("plant_case", { body, photos }, `Plant check, ${photos.length} ${photos.length === 1 ? "photo" : "photos"}`,
+      (key) => api("/disease-cases", { body, idempotencyKey: plantKeys(key).create })).catch((e) => { setSending(false); throw e; });
+    if (out.queued) {   // no signal: kept on this phone, never called saved on the server
+      setF(NEW_CASE); setFiles([]); setCoords(null); setSending(false); setQueued(true);
+      return;
+    }
+    const c = out.result;
     let notice: string | undefined;
     try {
       setStage("Uploading photos…");
-      await uploadPhotos(c.id, files);
+      const form = new FormData();
+      for (const p of photos) form.append("files", p.blob, p.name);
+      form.append("is_followup", "false");
+      await api(`/disease-cases/${c.id}/attachments`, { form });
       setStage("Starting analysis…");
       await api("/crop-scans", { body: { case_id: c.id } });
     } catch (e) {
@@ -206,8 +220,9 @@ export function NewCase() {
         <Card title="3. Photos"><PhotoPicker files={files} setFiles={setFiles} /></Card>
         <UpgradeAwareError error={error} />
         {(busy || sending) && <Spinner label={stage} />}
-        <NeedsSignal what="Analysing photos" />
-        <Button className="w-full sm:w-auto" busy={busy || sending} disabled={!online || !farmId || !files.length || (!f.crop_cycle_id && !f.crop_code) || !me?.verified} onClick={submit}>Analyse photos</Button>
+        {!online && <Notice tone="warn" title="No signal.">Your case and photos will be kept on this phone and sent when you have a signal. The photo check starts after they are sent.</Notice>}
+        <QueuedNote show={queued} />
+        <Button className="w-full sm:w-auto" busy={busy || sending} disabled={!farmId || !files.length || (!f.crop_cycle_id && !f.crop_code) || !me?.verified} onClick={submit}>{online ? "Analyse photos" : "Keep on this phone"}</Button>
         <p className="text-xs text-gray-500">Photos are resized on your phone before upload to save data, and location details inside the photo are removed.</p>
       </div>
     </>
@@ -237,6 +252,7 @@ export function CaseDetail({ expertView = false }: { expertView?: boolean }) {
   const failed = c.scans[0]?.status === "failed";
   return (
     <>
+      <WriteHint />
       <PageHeader title={`Case ${c.case_number}`}
         subtitle={<>{c.crop_name ?? "Crop not set"} · {label(c.affected_part)} · {c.field_name ?? c.farm.name ?? [c.farm.district, c.farm.state].filter(Boolean).join(", ")} · opened {fmtDate(c.created_at)}</>}
         actions={<div className="flex flex-wrap gap-2"><Badge tone={statusTone(c.status)}>{STATUS_TEXT[c.status] ?? label(c.status)}</Badge>{c.escalation_priority === "high" && <Badge tone="red">Urgent</Badge>}</div>} />
@@ -266,7 +282,7 @@ export function CaseDetail({ expertView = false }: { expertView?: boolean }) {
               <DeleteCase c={c} />
             )}
             {c.access === "farm" && c.can_contribute && c.status !== "resolved" && (
-              <Button variant="secondary" className="mt-3 w-full" onClick={async () => { await api(`/disease-cases/${c.id}`, { method: "PATCH", body: { status: "resolved" } }); refresh(); }}>
+              <Button needsSignal variant="secondary" className="mt-3 w-full" onClick={async () => { await api(`/disease-cases/${c.id}`, { method: "PATCH", body: { status: "resolved" } }); refresh(); }}>
                 <CheckCircle2 className="h-4 w-4" />Mark as resolved</Button>
             )}
           </Card>
@@ -383,7 +399,7 @@ function DeleteCase({ c }: { c: any }) {
   const { busy, error, run } = useAction();
   return (
     <div className="mt-3">
-      <Button variant="ghost" className="w-full text-red-700" busy={busy} onClick={async () => {
+      <Button needsSignal variant="ghost" className="w-full text-red-700" busy={busy} onClick={async () => {
         if (!(await confirmToast({ title: `Delete case ${c.case_number}?`, description: "All its photos and results will be deleted. This cannot be undone.", confirmLabel: "Delete case", danger: true }))) return;
         run(async () => { await api(`/disease-cases/${c.id}`, { method: "DELETE" }); qc.invalidateQueries({ queryKey: ["cases"] }); nav("/cases"); });
       }}><Trash2 className="h-4 w-4" />Delete this case</Button>
@@ -412,7 +428,7 @@ function Photos({ c, onChange }: { c: any; onChange: () => void }) {
           <figure key={a.id}>
             <a href={a.url} target="_blank" rel="noreferrer"><img src={a.url} alt="Case photo" className="aspect-square w-full rounded-lg object-cover" loading="lazy" /></a>
             {c.can_contribute && !c.expert_involved && (
-              <button type="button" disabled={removing === a.id} onClick={() => remove(a.id)}
+              <button type="button" disabled={removing === a.id || !online} onClick={() => remove(a.id)}
                 className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-red-700 hover:underline disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" />{removing === a.id ? "Removing…" : "Remove"}</button>
             )}
             <figcaption className="mt-1 text-[11px] text-gray-500">{a.is_followup ? "Follow-up · " : ""}{fmtDate(a.created_at)}{a.quality?.issues?.length ? ` · ${a.quality.issues.map(label).join(", ")}` : ""}</figcaption>
@@ -425,7 +441,7 @@ function Photos({ c, onChange }: { c: any; onChange: () => void }) {
           <PhotoPicker files={files} setFiles={setFiles} />
           <UpgradeAwareError error={error} />
           <div className="flex flex-wrap gap-2">
-            {files.length > 0 && <Button busy={busy} onClick={() => run(async () => { await uploadPhotos(c.id, files, c.scans.length > 0); setFiles([]); onChange(); })}>Upload</Button>}
+            {files.length > 0 && <Button needsSignal busy={busy} onClick={() => run(async () => { await uploadPhotos(c.id, files, c.scans.length > 0); setFiles([]); onChange(); })}>Upload</Button>}
             {unscanned > 0 && <Button variant="secondary" busy={busy} disabled={!online} title={online ? undefined : "This needs a signal."} onClick={() => run(async () => { await api("/crop-scans", { body: { case_id: c.id } }); onChange(); })}>Analyse {unscanned} new photo{unscanned > 1 ? "s" : ""}</Button>}
           </div>
         </div>
@@ -453,7 +469,7 @@ function Escalation({ c, onChange }: { c: any; onChange: () => void }) {
             options={(experts.data?.items ?? []).filter((x: any) => x.accepting_cases).map((x: any) => ({ value: x.user_id, label: `${x.full_name}${x.organisation_name ? ` · ${x.organisation_name}` : ""}` }))} />
           <Textarea label="Message for the expert (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
           <ErrorNotice error={error} />
-          <Button className="w-full" busy={busy} onClick={() => run(async () => { await api(`/disease-cases/${c.id}/request-review`, { body: { expert_user_id: expert || null, note: note || null } }); onChange(); })}>Ask an expert</Button>
+          <Button needsSignal className="w-full" busy={busy} onClick={() => run(async () => { await api(`/disease-cases/${c.id}/request-review`, { body: { expert_user_id: expert || null, note: note || null } }); onChange(); })}>Ask an expert</Button>
           <p className="text-xs text-gray-500">Expert review is free on every plan. The expert sees your photos, crop details and district — not your name or farm name unless you write it.</p>
         </div>
       ) : null}
@@ -530,7 +546,7 @@ function Messages({ c, onChange }: { c: any; onChange: () => void }) {
         <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); run(async () => { await api(`/disease-cases/${c.id}/messages`, { body: { body } }); setBody(""); onChange(); }); }}>
           <Textarea label="Write a message" value={body} onChange={(e) => setBody(e.target.value)} required />
           <ErrorNotice error={error} />
-          <Button type="submit" busy={busy}>Send</Button>
+          <Button needsSignal type="submit" busy={busy}>Send</Button>
         </form>
       )}
     </Card>
@@ -555,7 +571,7 @@ function Feedback({ c }: { c: any }) {
         <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await api(`/disease-cases/${c.id}/feedback`, { body: { kind, comment: comment || null } }); setSent(r.message); }); }}>
           <Textarea label="Tell us more (optional)" value={comment} onChange={(e) => setComment(e.target.value)} />
           <ErrorNotice error={error} />
-          <Button type="submit" busy={busy}>Send feedback</Button>
+          <Button needsSignal type="submit" busy={busy}>Send feedback</Button>
         </form>
       )}
     </Card>
@@ -574,9 +590,9 @@ function ExpertActions({ c, onChange }: { c: any; onChange: () => void }) {
       <Card title="Your review">
         {mine.status === "pending" ? (
           <div className="flex flex-wrap gap-2">
-            <Button busy={respond.busy} onClick={() => respond.run(async () => { await api(`/expert-cases/${c.id}/respond`, { body: { action: "accept" } }); onChange(); })}>Accept case</Button>
-            <Button variant="secondary" busy={respond.busy} onClick={() => respond.run(async () => { await api(`/expert-cases/${c.id}/respond`, { body: { action: "reject", note: "Outside my expertise" } }); onChange(); })}>Decline</Button>
-            <Button variant="secondary" busy={respond.busy} onClick={() => respond.run(async () => { await api(`/expert-cases/${c.id}/respond`, { body: { action: "refer", note: "Referred to another specialist" } }); onChange(); })}>Refer</Button>
+            <Button needsSignal busy={respond.busy} onClick={() => respond.run(async () => { await api(`/expert-cases/${c.id}/respond`, { body: { action: "accept" } }); onChange(); })}>Accept case</Button>
+            <Button needsSignal variant="secondary" busy={respond.busy} onClick={() => respond.run(async () => { await api(`/expert-cases/${c.id}/respond`, { body: { action: "reject", note: "Outside my expertise" } }); onChange(); })}>Decline</Button>
+            <Button needsSignal variant="secondary" busy={respond.busy} onClick={() => respond.run(async () => { await api(`/expert-cases/${c.id}/respond`, { body: { action: "refer", note: "Referred to another specialist" } }); onChange(); })}>Refer</Button>
             <ErrorNotice error={respond.error} />
           </div>
         ) : (
@@ -592,7 +608,7 @@ function ExpertActions({ c, onChange }: { c: any; onChange: () => void }) {
               options={[["resolved", "Resolved — advice given"], ["referred", "Referred elsewhere"], ["lab_confirmation", "Needs lab confirmation"], ["needs_more_info", "Need more information"]].map(([v, l]) => ({ value: v, label: l }))} />
             {f.outcome === "referred" && <Input label="Referred to" value={f.referred_to} onChange={(e) => setF({ ...f, referred_to: e.target.value })} />}
             <div className="sm:col-span-2"><ErrorNotice error={submit.error} /></div>
-            <div><Button type="submit" busy={submit.busy}>Submit assessment</Button></div>
+            <div><Button needsSignal type="submit" busy={submit.busy}>Submit assessment</Button></div>
           </form>
         )}
       </Card>

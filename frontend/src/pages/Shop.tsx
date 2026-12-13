@@ -3,6 +3,8 @@ import { Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useKept } from "../lib/kept";
+import { WriteHint } from "../components/SavedNote";
+import { useOnline } from "../lib/offline/status";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Tabs, Textarea, statusTone, useAction } from "../components/ui";
 import { ApiError, api } from "../lib/api";
 import { useMe } from "../lib/auth";
@@ -38,6 +40,7 @@ function Browse({ cart }: { cart: Cart }) {
   const [open, setOpen] = useState<string | null>(null);
   const products = useQuery({ queryKey: ["products", q, category, state, sort, page], queryFn: () => api("/shop/products", { query: { q, category, state, sort, page } }) });
   const detail = useQuery({ queryKey: ["product", open], queryFn: () => api(`/shop/products/${open}`), enabled: !!open });
+  const online = useOnline();
   const report = async (p: any) => {
     const comment = await promptToast({ title: "What is wrong with this listing?", placeholder: "e.g. wrong price, fake brand", confirmLabel: "Report" });
     if (comment && comment.trim().length >= 3) await api(`/shop/products/${p.id}/report`, { body: { comment: comment.trim() }, toast: { title: "Reported. An admin will check it." } }).catch(() => {});
@@ -73,7 +76,7 @@ function Browse({ cart }: { cart: Cart }) {
                   <div className="mt-2 text-sm">
                     <p className="whitespace-pre-wrap text-gray-700">{p.description || "No description."}</p>
                     {detail.data?.review_list?.map((r: any, i: number) => <p key={i} className="mt-1 text-xs text-gray-600">★ {r.rating} · <span translate="no">{r.comment}</span></p>)}
-                    <button className="mt-2 text-xs text-gray-500 underline" onClick={() => report(p)}>Report this listing</button>
+                    <button disabled={!online} title={online ? undefined : "Needs a signal"} className="mt-2 text-xs text-gray-500 underline disabled:opacity-50" onClick={() => report(p)}>Report this listing</button>
                   </div>
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -155,7 +158,7 @@ function Checkout({ cart, onDone }: { cart: Cart; onDone: () => void }) {
           <Input label="PIN code" required minLength={3} maxLength={12} value={f.pincode} onChange={(e) => setF({ ...f, pincode: e.target.value })} />
           <Notice tone="info">Cash on delivery only. AgriMind takes no payment. Your name, number and address are shared with the seller of each product.</Notice>
           <ErrorNotice error={act.error} />
-          <Button type="submit" busy={act.busy} className="w-full">Place order</Button>
+          <Button needsSignal type="submit" busy={act.busy} className="w-full">Place order</Button>
         </form>
       </Card>
     </div>
@@ -185,6 +188,7 @@ function OrderCard({ o, seller, children }: { o: any; seller?: boolean; children
 
 function Orders() {
   const qc = useQueryClient();
+  const online = useOnline();
   const act = useAction();
   const orders = useQuery({ queryKey: ["my-orders"], queryFn: () => api("/shop/orders"), refetchInterval: 60_000 });
   const refresh = () => qc.invalidateQueries({ queryKey: ["my-orders"] });
@@ -202,11 +206,11 @@ function Orders() {
       <ErrorNotice error={act.error || orders.error} />
       {!orders.data?.items.length ? <Empty title="No orders yet" /> : orders.data.items.map((o: any) => (
         <OrderCard key={o.id} o={o}>
-          {["placed", "accepted"].includes(o.status) && <Button variant="secondary" className="mt-3" onClick={() => cancel(o)}>Cancel order</Button>}
+          {["placed", "accepted"].includes(o.status) && <Button needsSignal variant="secondary" className="mt-3" onClick={() => cancel(o)}>Cancel order</Button>}
           {o.status === "delivered" && o.items.filter((i: any) => !i.reviewed).map((i: any) => (
             <div key={i.product_id} className="mt-2 flex flex-wrap items-center gap-1 text-sm">
               <span>Rate {i.title}:</span>
-              {[1, 2, 3, 4, 5].map((n) => <button key={n} aria-label={`${n} stars`} className="rounded-lg border border-gray-300 px-2 py-1 hover:bg-amber-50" onClick={() => review(o, i.product_id, n)}>{n}★</button>)}
+              {[1, 2, 3, 4, 5].map((n) => <button key={n} aria-label={`${n} stars`} className="rounded-lg border border-gray-300 px-2 py-1 hover:bg-amber-50 disabled:opacity-50" disabled={!online} title={online ? undefined : "Needs a signal"} onClick={() => review(o, i.product_id, n)}>{n}★</button>)}
             </div>
           ))}
         </OrderCard>
@@ -247,7 +251,7 @@ function ProductForm({ categories, product, onDone }: { categories: Record<strin
         <div className="sm:col-span-2"><Textarea label="Description" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />Show to buyers</label>
         <div className="sm:col-span-2"><ErrorNotice error={act.error} /></div>
-        <div className="flex gap-2 sm:col-span-2"><Button type="submit" busy={act.busy}>Save product</Button><Button type="button" variant="ghost" onClick={onDone}>Close</Button></div>
+        <div className="flex gap-2 sm:col-span-2"><Button needsSignal type="submit" busy={act.busy}>Save product</Button><Button type="button" variant="ghost" onClick={onDone}>Close</Button></div>
       </form>
     </Card>
   );
@@ -300,7 +304,7 @@ function Selling() {
         <Input label="GST number (if registered)" value={f.gst_no} onChange={(e) => setF({ ...f, gst_no: e.target.value })} />
         <div className="sm:col-span-2"><Textarea label="Business address" required minLength={8} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></div>
         <div className="sm:col-span-2"><ErrorNotice error={act.error} /></div>
-        <Button type="submit" busy={act.busy}>{seller ? "Save details" : "Apply to sell"}</Button>
+        <Button needsSignal type="submit" busy={act.busy}>{seller ? "Save details" : "Apply to sell"}</Button>
       </form>
     </Card>
   );
@@ -317,7 +321,7 @@ function Selling() {
       {!orders.data?.items.length ? <Empty title="No orders yet" /> : orders.data.items.map((o: any) => (
         <OrderCard key={o.id} o={o} seller>
           <div className="mt-3 flex flex-wrap gap-2">{(SELLER_STEPS[o.status] ?? []).map(([status, text]) => (
-            <Button key={status} variant={status === "rejected" || status === "cancelled" ? "secondary" : "primary"} busy={act.busy} onClick={() => step(o, status)}>{text}</Button>
+            <Button needsSignal key={status} variant={status === "rejected" || status === "cancelled" ? "secondary" : "primary"} busy={act.busy} onClick={() => step(o, status)}>{text}</Button>
           ))}</div>
         </OrderCard>
       ))}
@@ -325,7 +329,7 @@ function Selling() {
         <h2 className="font-display text-xl text-[#14304a]">Your products</h2>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={() => setDetails(!details)}>Business details</Button>
-          {seller.status === "approved" && <Button onClick={() => setEditing("new")}><Plus className="h-4 w-4" />Add product</Button>}
+          {seller.status === "approved" && <Button needsSignal onClick={() => setEditing("new")}><Plus className="h-4 w-4" />Add product</Button>}
         </div>
       </div>
       {details && form}
@@ -336,7 +340,7 @@ function Selling() {
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
             <span><strong>{p.title}</strong> · {money(p.price_paise)} per {p.unit} · {p.stock} in stock
               {p.removed_reason ? <span className="block text-xs text-red-700">Removed by admin: {p.removed_reason}</span> : !p.active && <span className="block text-xs text-gray-500">Hidden from buyers</span>}</span>
-            {!p.removed_reason && seller.status === "approved" && <Button variant="ghost" onClick={() => setEditing(p)}>Edit</Button>}
+            {!p.removed_reason && seller.status === "approved" && <Button needsSignal variant="ghost" onClick={() => setEditing(p)}>Edit</Button>}
           </li>
         ))}</ul></Card>
       )}
@@ -353,6 +357,7 @@ export default function Shop() {
   const go = (t: TabId) => setParams({ tab: t });
   return (
     <>
+      <WriteHint />
       <PageHeader title="Buy inputs" subtitle="Seeds, fertilisers, tools and irrigation parts from checked sellers. Pay on delivery." />
       <Tabs<TabId> value={tab} onChange={go} tabs={[{ id: "browse", label: "Browse" }, { id: "cart", label: count ? `Cart (${count})` : "Cart" }, { id: "orders", label: "My orders" }, { id: "selling", label: "Sell" }]} />
       {tab === "browse" && <Browse cart={cart} />}

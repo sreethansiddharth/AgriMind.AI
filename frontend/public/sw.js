@@ -77,7 +77,7 @@ self.addEventListener("notificationclick", (event) => {
 //  * Only 200 responses that are not HTML are cached for /assets/; the shell must be a non-redirected 200 HTML
 //    page containing id="root" and at least one /assets/ reference (the Vite dev server's page has none, so it
 //    is never cached). Nothing under /api/ (so nothing under /api/v1/auth) and nothing but GET is touched.
-const APP_SHELL_VERSION = "2";
+const APP_SHELL_VERSION = "3";
 const CACHE_PREFIX = "agrimind-shell-";
 const CACHE_NAME = CACHE_PREFIX + APP_SHELL_VERSION;
 const NAVIGATION_TIMEOUT_MS = 3000;
@@ -316,6 +316,20 @@ function respondTracked(event, make) {
     .then(() => release());
 }
 
+async function iconResponse(request, track) {
+  let cache = null;
+  try {
+    cache = await caches.open(CACHE_NAME);
+    const hit = await cache.match(ICON_KEY, MATCH);
+    if (hit) return hit;
+  } catch (e) {
+    // cache storage unavailable: use the network
+  }
+  const res = await fetch(request);
+  if (cache && okAsset(res)) track(cache.put(ICON_KEY, res.clone()).catch(() => {}));
+  return res;
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -327,7 +341,10 @@ self.addEventListener("fetch", (event) => {
   }
   if (url.origin !== self.location.origin) return;
   if (isApiPath(url.pathname)) return;
-  if (request.mode === "navigate") {
+  if (url.pathname === ICON_KEY) {
+    // the one non-hashed file the pages show: from the shell cache first, so the logo is there offline
+    respondTracked(event, (track) => iconResponse(request, track));
+  } else if (request.mode === "navigate") {
     respondTracked(event, (track) => navigationResponse(request, track));
   } else if (url.pathname.indexOf("/assets/") === 0 && !request.headers.has("range")) {
     respondTracked(event, (track) => assetResponse(request, track));

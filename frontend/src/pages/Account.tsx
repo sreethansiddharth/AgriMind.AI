@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { WriteHint } from "../components/SavedNote";
 import MfaNudge from "../components/MfaNudge";
 import PushPanel from "../components/PushPanel";
 import { Badge, Button, Card, Checkbox, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Tabs, useAction } from "../components/ui";
@@ -22,6 +23,7 @@ export default function Account() {
   return (
     <>
       <PageHeader title="Account" subtitle={me.email ?? me.phone ?? ""} />
+      <WriteHint />
       <Tabs tabs={[{ id: "profile", label: "Profile" }, { id: "security", label: "Security" }, { id: "notifications", label: "Notifications" }, { id: "privacy", label: "Privacy & data" }]}
         value={tab} onChange={(t) => setParams({ tab: t })} />
       {tab === "profile" && <Profile me={me} />}
@@ -59,7 +61,7 @@ function Profile({ me }: { me: Me }) {
           <Input label="Village / locality" value={f.locality ?? ""} onChange={(e) => setF({ ...f, locality: e.target.value })} />
           <Select label="Area unit" value={f.units} onChange={(e) => setF({ ...f, units: e.target.value })} options={[{ value: "acre", label: "Acre" }, { value: "hectare", label: "Hectare" }]} />
           <div className="sm:col-span-2">{saved && <Notice tone="success">Saved.</Notice>}<ErrorNotice error={error} /></div>
-          <div><Button type="submit" busy={busy}>Save</Button></div>
+          <div><Button needsSignal type="submit" busy={busy}>Save</Button></div>
         </form>
       </Card>
       {me.has_password && (
@@ -67,7 +69,7 @@ function Profile({ me }: { me: Me }) {
           <form className="grid gap-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); email.run(async () => { const r = await api("/auth/change-email", { body: newEmail }); setEmailMsg(r.message); }); }}>
             <Input label="New email" type="email" required value={newEmail.new_email} onChange={(e) => setNewEmail({ ...newEmail, new_email: e.target.value })} />
             <Input label="Current password" type="password" required value={newEmail.password} onChange={(e) => setNewEmail({ ...newEmail, password: e.target.value })} />
-            <div className="flex items-end"><Button type="submit" busy={email.busy}>Send confirmation</Button></div>
+            <div className="flex items-end"><Button needsSignal type="submit" busy={email.busy}>Send confirmation</Button></div>
             <div className="sm:col-span-3">{emailMsg && <Notice tone="success">{emailMsg}</Notice>}<ErrorNotice error={email.error} /></div>
           </form>
         </Card>
@@ -102,7 +104,7 @@ function useStepUp() {
       await api("/auth/reauth", { body: { password: pw } }); setPw(""); const fn = needed; setNeeded(null); await fn();
     }); }}>
       <div className="flex-1"><Input label="Confirm your password to continue" type="password" value={pw} onChange={(e) => setPw(e.target.value)} required autoFocus /></div>
-      <Button type="submit" busy={action.busy}>Confirm</Button>
+      <Button needsSignal type="submit" busy={action.busy}>Confirm</Button>
     </form>
   );
   return { guarded, prompt, ...action };
@@ -136,14 +138,14 @@ function Security({ me, setupPrompt }: { me: Me; setupPrompt: boolean }) {
             {!me.session?.mfa_verified && (
               <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); stepUp.run(async () => { await api("/auth/mfa/step-up", { body: { code } }); setCode(""); refreshMe(); }); }}>
                 <div className="flex-1"><Input label="Verify this session with a code (needed for admin features)" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} /></div>
-                <Button type="submit" busy={stepUp.busy}>Verify</Button>
+                <Button needsSignal type="submit" busy={stepUp.busy}>Verify</Button>
               </form>
             )}
             <ErrorNotice error={stepUp.error} />
             <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); const c = (e.currentTarget.elements.namedItem("off") as HTMLInputElement).value;
               mfa.guarded(async () => { await api("/auth/mfa/disable", { body: { code: c } }); refreshMe(); }); }}>
               <div className="flex-1"><Input name="off" label="Turn off — enter a current code" inputMode="numeric" /></div>
-              <Button type="submit" variant="danger" busy={mfa.busy}>Turn off</Button>
+              <Button needsSignal type="submit" variant="danger" busy={mfa.busy}>Turn off</Button>
             </form>
           </div>
         ) : setup ? (
@@ -153,11 +155,11 @@ function Security({ me, setupPrompt }: { me: Me; setupPrompt: boolean }) {
             <p className="break-all text-xs text-gray-600">Or enter this key: <code>{setup.secret}</code></p>
             <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); mfa.guarded(async () => { const r = await api("/auth/mfa/enable", { body: { code } }); setCodes(r.recovery_codes); setSetup(null); setCode(""); refreshMe(); }); }}>
               <div className="flex-1"><Input label="Code" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} required /></div>
-              <Button type="submit" busy={mfa.busy}>Turn on</Button>
+              <Button needsSignal type="submit" busy={mfa.busy}>Turn on</Button>
             </form>
           </div>
         ) : (
-          <Button onClick={() => mfa.guarded(async () => setSetup(await api("/auth/mfa/setup", { method: "POST" })))} busy={mfa.busy}>Set up two-factor authentication</Button>
+          <Button needsSignal onClick={() => mfa.guarded(async () => setSetup(await api("/auth/mfa/setup", { method: "POST" })))} busy={mfa.busy}>Set up two-factor authentication</Button>
         )}
         {mfa.prompt}
         <ErrorNotice error={mfa.error} />
@@ -168,19 +170,19 @@ function Security({ me, setupPrompt }: { me: Me; setupPrompt: boolean }) {
           <form className="grid gap-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); pwAction.run(async () => { await api("/auth/change-password", { body: pw }); setPw({ current_password: "", new_password: "" }); setPwDone(true); }); }}>
             <Input label="Current password" type="password" autoComplete="current-password" required value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} />
             <Input label="New password" type="password" autoComplete="new-password" minLength={10} required value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} />
-            <div className="flex items-end"><Button type="submit" busy={pwAction.busy}>Change</Button></div>
+            <div className="flex items-end"><Button needsSignal type="submit" busy={pwAction.busy}>Change</Button></div>
             <div className="sm:col-span-3">{pwDone && <Notice tone="success">Password changed. Your other devices were signed out.</Notice>}<ErrorNotice error={pwAction.error} /></div>
           </form>
         </Card>
       )}
 
-      <Card title="Where you're signed in" actions={<Button variant="secondary" onClick={async () => { if (!(await confirmLeaveWithPending())) return; await api("/auth/logout-all", { method: "POST" }); await forgetAll(); window.location.href = "/login"; }}>Sign out everywhere</Button>}>
+      <Card title="Where you're signed in" actions={<Button needsSignal variant="secondary" onClick={async () => { if (!(await confirmLeaveWithPending())) return; await api("/auth/logout-all", { method: "POST" }); await forgetAll(); window.location.href = "/login"; }}>Sign out everywhere</Button>}>
         {sessions.isLoading ? <Spinner /> : (
           <ul className="divide-y text-sm">{sessions.data.items.map((s: any) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div><p className="font-medium">{s.user_agent?.slice(0, 80) || "Unknown device"} {s.current && <Badge tone="green">This device</Badge>}</p>
                 <p className="text-xs text-gray-500">{label(s.auth_method)} · {s.ip_address} · last active {fmtDate(s.last_seen_at, true)}</p></div>
-              {!s.current && <Button variant="ghost" onClick={async () => { await api(`/auth/sessions/${s.id}`, { method: "DELETE" }); qc.invalidateQueries({ queryKey: ["sessions"] }); }}>Sign out</Button>}
+              {!s.current && <Button needsSignal variant="ghost" onClick={async () => { await api(`/auth/sessions/${s.id}`, { method: "DELETE" }); qc.invalidateQueries({ queryKey: ["sessions"] }); }}>Sign out</Button>}
             </li>
           ))}</ul>
         )}
@@ -211,7 +213,7 @@ function NotificationPrefs({ me }: { me: Me }) {
       </table>
       {saved && <Notice tone="success">Saved.</Notice>}
       <ErrorNotice error={error} />
-      <Button className="mt-3" busy={busy} onClick={() => run(async () => { await api("/account/notification-prefs", { method: "PUT", body: { prefs } }); setSaved(true); qc.invalidateQueries({ queryKey: ["me"] }); })}>Save</Button>
+      <Button needsSignal className="mt-3" busy={busy} onClick={() => run(async () => { await api("/account/notification-prefs", { method: "PUT", body: { prefs } }); setSaved(true); qc.invalidateQueries({ queryKey: ["me"] }); })}>Save</Button>
     </Card>
     </div>
   );
@@ -251,14 +253,14 @@ function Privacy() {
       </Card>
       <Card title="Download your data">
         <p className="mb-3 text-sm text-gray-600">Get a copy of your profile, farms, records, cases and choices as a file.</p>
-        <Button variant="secondary" busy={exp.busy} onClick={download}>Download my data</Button>
+        <Button needsSignal variant="secondary" busy={exp.busy} onClick={download}>Download my data</Button>
         {exp.prompt}<ErrorNotice error={exp.error} />
       </Card>
       <Card title="Delete account">
         <p className="mb-3 text-sm text-gray-600">Your account is closed immediately and your personal data deleted after 30 days. Tax invoices are kept for the legally required period. Farms you own alone will be deleted.</p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="flex-1"><Input label='Type DELETE to confirm' value={confirmText} onChange={(e) => setConfirmText(e.target.value)} /></div>
-          <Button variant="danger" disabled={confirmText !== "DELETE"} busy={del.busy}
+          <Button needsSignal variant="danger" disabled={confirmText !== "DELETE"} busy={del.busy}
             onClick={() => del.guarded(async () => { if (!(await confirmLeaveWithPending())) return; await api("/account/delete", { body: { confirm: "DELETE" } }); await forgetAll(); window.location.href = "/"; })}>Delete my account</Button>
         </div>
         {del.prompt}<ErrorNotice error={del.error} />

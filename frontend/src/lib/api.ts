@@ -78,7 +78,7 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
     }
     return out;
   } catch (e) {
-    if (opts.toast !== false) toastFailure(e, method, path);
+    if (opts.toast !== false) toastFailure(e, method, path, !!opts.idempotencyKey);
     throw e;
   }
 }
@@ -86,10 +86,10 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
 // Error codes the server uses when the session itself is gone (see get_auth in backend/app/core/deps.py).
 export const SESSION_ERROR_CODES = new Set(["not_authenticated", "session_revoked", "account_inactive"]);
 
-function toastFailure(e: unknown, method: string, path: string) {
+function toastFailure(e: unknown, method: string, path: string, canWait = false) {
   if (!(e instanceof ApiError) || isQuietError(method, path)) return;
   if (e.status === 0) {
-    if (method === "GET") return;  // the offline bar already says so; page loads show their own "needs a signal" note
+    if (method === "GET" || canWait) return;  // entries that can wait are kept on the phone and say so themselves; the offline bar already says so; page loads show their own "needs a signal" note
     notify({ tone: "error", key: "offline", title: "You're offline", description: e.message, duration: 8000 });
   } else if (e.status === 401 && SESSION_ERROR_CODES.has(e.code)) {
     if (method !== "GET") notify({ tone: "warning", key: "session", title: "Please sign in again", description: "Your session has ended." });
@@ -180,5 +180,6 @@ export function errorMessage(e: unknown): string {
     }
     return e.message;
   }
+  if (e instanceof Error && (e as Error & { plain?: boolean }).plain) return e.message;   // QueueError: already in plain words
   return "Something went wrong. Please try again.";
 }

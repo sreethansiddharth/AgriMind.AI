@@ -3,6 +3,7 @@ import { Bell, LifeBuoy } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, PageHeader, Select, Spinner, Textarea, statusTone, useAction } from "../components/ui";
+import { WriteHint } from "../components/SavedNote";
 import { api } from "../lib/api";
 import { fmtDate, label } from "../lib/util";
 
@@ -13,7 +14,8 @@ export function Notifications() {
   const open = async (id: string) => { await api(`/notifications/${id}/read`, { method: "POST" }); qc.invalidateQueries({ queryKey: ["notifications"] }); };
   return (
     <>
-      <PageHeader title="Notifications" actions={q.data?.unread > 0 && <Button variant="secondary" onClick={markAll}>Mark all as read</Button>} />
+      <WriteHint />
+      <PageHeader title="Notifications" actions={q.data?.unread > 0 && <Button needsSignal variant="secondary" onClick={markAll}>Mark all as read</Button>} />
       {q.isLoading ? <Spinner /> : !q.data.items.length ? <Empty title="No notifications" icon={<Bell className="h-10 w-10" />} /> : (
         <Card>
           <ul className="divide-y">{q.data.items.map((n: any) => (
@@ -43,6 +45,7 @@ export function Support() {
   const { busy, error, run } = useAction();
   return (
     <>
+      <WriteHint />
       <PageHeader title="Support" subtitle="Questions about your account, payments or the app. For crop problems, open a plant case and ask an expert." />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Contact us">
@@ -51,7 +54,7 @@ export function Support() {
             <Input label="Subject" required minLength={3} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />
             <Textarea label="Message" required minLength={3} rows={5} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
             <ErrorNotice error={error} />
-            <Button type="submit" busy={busy}>Send</Button>
+            <Button needsSignal type="submit" busy={busy}>Send</Button>
           </form>
         </Card>
         <Card title="Your requests">
@@ -81,6 +84,7 @@ export function TicketView({ staff = false }: { staff?: boolean }) {
   const t = q.data;
   return (
     <>
+      <WriteHint />
       <PageHeader title={t.subject} subtitle={<>{label(t.category)} · <Badge tone={statusTone(t.status)}>{label(t.status)}</Badge>{t.related_ref ? ` · ${t.related_ref}` : ""}</>} />
       {staff && t.customer && <Card className="mb-4"><p className="text-sm" translate="no">Customer: {t.customer.display_name} · {t.customer.email} · account {t.customer.status}</p></Card>}
       <Card>
@@ -95,7 +99,7 @@ export function TicketView({ staff = false }: { staff?: boolean }) {
           <Textarea label="Reply" required value={body} onChange={(e) => setBody(e.target.value)} />
           {staff && <Select label="Set status" value={status} onChange={(e) => setStatus(e.target.value)} options={["open", "pending_user", "resolved", "closed"].map((s) => ({ value: s, label: label(s) }))} />}
           <ErrorNotice error={error} />
-          <Button type="submit" busy={busy}>Send reply</Button>
+          <Button needsSignal type="submit" busy={busy}>Send reply</Button>
         </form>
       </Card>
     </>

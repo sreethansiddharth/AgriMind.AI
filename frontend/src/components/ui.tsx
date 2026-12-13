@@ -1,6 +1,7 @@
 import { Loader2 } from "lucide-react";
 import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ApiError, errorMessage } from "../lib/api";
+import { useOnline } from "../lib/offline/status";
 import { HillWave } from "./Scenery";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -13,17 +14,21 @@ const variants: Record<Variant, string> = {
   ghost: "text-leaf-700 hover:bg-leaf-100",
 };
 
-export function Button({ variant = "primary", busy, className, children, ...rest }:
-  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean }) {
+export function Button({ variant = "primary", busy, needsSignal, className, children, ...rest }:
+  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean; needsSignal?: boolean }) {
+  const online = useOnline();
+  const locked = !!needsSignal && !online;   // changes to saved records need a signal: no entry is kept for them
   return (
     <button
       {...rest}
-      disabled={rest.disabled || busy}
+      title={locked ? "Needs a signal" : rest.title}
+      disabled={rest.disabled || busy || locked}
       className={cx("inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition active:scale-[.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed",
         variants[variant], className)}
     >
       {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
       {children}
+      {locked && <span className="sr-only"> (Needs a signal)</span>}
     </button>
   );
 }

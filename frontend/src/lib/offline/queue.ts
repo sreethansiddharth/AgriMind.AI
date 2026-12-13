@@ -53,7 +53,7 @@ export type QueueItem<K extends QueueKind = QueueKind> = {
 };
 
 /** A refusal with a plain message for the person. The form is kept by the caller. */
-export class QueueError extends Error {}
+export class QueueError extends Error { plain = true; }
 
 export const MAX_PHOTOS = 6;
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -173,6 +173,15 @@ export async function countPending(): Promise<number> {
   const user = activeAccount();
   if (!user) return 0;
   return (await readItems(user)).length;   // every stored row is still unsent
+}
+
+/** The same, split: waiting (or being sent) and rejected. Throws when it cannot be read. */
+export async function countByState(): Promise<{ waiting: number; rejected: number }> {
+  const user = activeAccount();
+  if (!user) return { waiting: 0, rejected: 0 };
+  const rows = await readItems(user);
+  const rejected = rows.filter((i) => i.status === "rejected").length;
+  return { waiting: rows.length - rejected, rejected };
 }
 
 // ---------------------------------------------------------------- adding

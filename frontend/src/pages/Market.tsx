@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellPlus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useKept } from "../lib/kept";
-import { SavedNote } from "../components/SavedNote";
+import { SavedNote, WriteHint } from "../components/SavedNote";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, useAction } from "../components/ui";
 import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
@@ -98,8 +98,9 @@ export default function Market() {
 
   return (
     <>
+      <WriteHint />
       <PageHeader title="Market prices" subtitle="Daily wholesale (mandi) prices in India, per quintal (100 kg)."
-        actions={<Button variant="secondary" onClick={check} busy={act.busy}><RefreshCw className="h-4 w-4" />Check for new prices</Button>} />
+        actions={<Button needsSignal variant="secondary" onClick={check} busy={act.busy}><RefreshCw className="h-4 w-4" />Check for new prices</Button>} />
       <SavedNote query={prices.data ? prices : filters} />
       <ErrorNotice error={act.error || filters.error} />
       {sync && (sync.status === "failed" || !sync.own_key) && (
@@ -160,7 +161,7 @@ export default function Market() {
                     <Select label={`Alert when ${commodity} is`} value={watch.direction} onChange={(e) => setWatch({ ...watch, direction: e.target.value })}
                       options={[{ value: "above", label: "at or above" }, { value: "below", label: "at or below" }]} />
                     <Input label="Price per quintal (₹)" type="number" min={1} required value={watch.target} onChange={(e) => setWatch({ ...watch, target: e.target.value })} />
-                    <Button type="submit" busy={act.busy}><BellPlus className="h-4 w-4" />Set alert</Button>
+                    <Button needsSignal type="submit" busy={act.busy}><BellPlus className="h-4 w-4" />Set alert</Button>
                   </form>
                 )}
               </Card>
@@ -175,7 +176,7 @@ export default function Market() {
               <span><strong>{w.commodity}</strong> {w.direction === "above" ? "at or above" : "at or below"} {rupees(w.target_price)} · {w.district ? `${w.district}, ` : ""}{w.state}
                 {w.current && <span className="block text-xs text-gray-500">Now {rupees(w.current.modal_price)} at {w.current.market} ({fmtDate(w.current.date)})</span>}</span>
               <span className="flex items-center gap-2">{w.reached && <Badge tone="green">reached</Badge>}
-                <Button variant="ghost" aria-label={`Remove alert for ${w.commodity}`} onClick={() => act.run(async () => { await api(`/market/watches/${w.id}`, { method: "DELETE", toast: { title: "Alert removed" } }); qc.invalidateQueries({ queryKey: ["market-watches"] }); })}><Trash2 className="h-4 w-4" /></Button></span>
+                <Button needsSignal variant="ghost" aria-label={`Remove alert for ${w.commodity}`} onClick={() => act.run(async () => { await api(`/market/watches/${w.id}`, { method: "DELETE", toast: { title: "Alert removed" } }); qc.invalidateQueries({ queryKey: ["market-watches"] }); })}><Trash2 className="h-4 w-4" /></Button></span>
             </li>
           ))}</ul>
         </Card>

@@ -52,6 +52,7 @@ void registerAppWorker().then(primeAppShell);
 
 // After a deploy an old open tab asks for hashed files that no longer exist: reload once to get the new app.
 window.addEventListener("vite:preloadError", () => {
+  if (!navigator.onLine) return; // offline a reload only fails: the saved app stays as it is
   try {
     const last = Number(sessionStorage.getItem("am_preload_reload") || 0);
     if (Date.now() - last < 60_000) return; // already reloaded a moment ago: never loop

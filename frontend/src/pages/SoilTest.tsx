@@ -4,9 +4,11 @@ import { useRef, useState } from "react";
 import { useKept } from "../lib/kept";
 import { Link } from "react-router-dom";
 import SoilCardReader, { type CardResult } from "../components/SoilCardReader";
-import { SavedNote } from "../components/SavedNote";
+import { QueuedNote, SavedNote } from "../components/SavedNote";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Textarea, useAction } from "../components/ui";
 import { api } from "../lib/api";
+import { submitOrQueue } from "../lib/offline/queue";
+import { useOnline } from "../lib/offline/status";
 import { confirmToast } from "../lib/toast";
 import { fmtDate, label, today } from "../lib/util";
 import { useCountryOptions } from "../lib/world";
@@ -61,6 +63,8 @@ export default function SoilTest() {
   const save = useAction();
   const del = useAction();
   const [saved, setSaved] = useState(false);
+  const [queued, setQueued] = useState(false);
+  const online = useOnline();
   // Boxes filled from a card photo, until the farmer edits them: key -> why it needs a second look, or what was typed before.
   const [marks, setMarks] = useKept<Record<string, Mark>>("soil.marks", {});
   const filled = ALL_KEYS.filter((k) => f[k] !== undefined && f[k] !== "").length;
@@ -124,7 +128,7 @@ export default function SoilTest() {
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    setSaved(false);
+    setSaved(false); setQueued(false);
     save.run(async () => {
       let fid: string = field?.id;
       if (!fid) {
@@ -136,12 +140,12 @@ export default function SoilTest() {
       }
       const body: Record<string, unknown> = { field_id: fid, sample_date: f.sample_date, lab_name: f.lab_name || null, source: f.source, soil_texture: f.soil_texture || null, notes: f.notes || null };
       ALL_KEYS.forEach((k) => { if (f[k] !== undefined && f[k] !== "") body[k] = Number(f[k]); });
-      await api("/soil-tests", { body });
+      const out = await submitOrQueue("soil_test", { body }, `Soil test, ${fmtDate(f.sample_date)}`, (key) => api("/soil-tests", { body, idempotencyKey: key }));
       setF({ sample_date: today(), lab_name: "", source: "soil_health_card", soil_texture: "", notes: "" });
       setMarks({});
       setEpoch((n) => n + 1);  // a read still running would fill the form we just cleared
-      setSaved(true);
-      qc.invalidateQueries({ queryKey: ["soil", fid] });
+      if (out.queued) setQueued(true);   // kept on the phone: never called "Saved"
+      else { setSaved(true); qc.invalidateQueries({ queryKey: ["soil", fid] }); }
     });
   };
 
@@ -189,6 +193,7 @@ export default function SoilTest() {
                 <Textarea label="Notes (optional)" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} rows={2} />
                 <p className="text-xs text-gray-500">Leave out anything your report does not show. Only laboratory results belong here: photos cannot measure soil nutrients.</p>
                 <ErrorNotice error={save.error} />
+                <QueuedNote show={queued} />
                 {saved && (
                   <Notice tone="success" title="Saved">
                     The Crop Advisor will use this test for this farm. <Link to={`/crop-recommendation?farm=${farm.data.id}`} className="inline-flex items-center gap-1 font-semibold underline"><Sparkles className="h-4 w-4" />See crop advice using it</Link>
@@ -217,7 +222,7 @@ export default function SoilTest() {
                       <div className="flex items-start justify-between gap-2">
                         <p className="font-medium">{fmtDate(t.sample_date)}{t.lab_name ? ` · ${t.lab_name}` : ""} {idx === 0 && <Badge tone="green">Newest test</Badge>}</p>
                         {canEdit && (
-                          <button type="button" aria-label="Delete this soil test" title="Delete this soil test" disabled={del.busy} className="rounded-full p-2 text-red-700 hover:bg-red-50 disabled:opacity-50"
+                          <button type="button" aria-label="Delete this soil test" title={online ? "Delete this soil test" : "Needs a signal"} disabled={del.busy || !online} className="rounded-full p-2 text-red-700 hover:bg-red-50 disabled:opacity-50"
                             onClick={async () => {
                               if (!(await confirmToast({ title: `Delete the soil test from ${fmtDate(t.sample_date)}?`, description: "The Crop Advisor will stop using it.", confirmLabel: "Delete", danger: true }))) return;
                               del.run(async () => { await api(`/soil-tests/${t.id}`, { method: "DELETE" }); qc.invalidateQueries({ queryKey: ["soil", field.id] }); });
