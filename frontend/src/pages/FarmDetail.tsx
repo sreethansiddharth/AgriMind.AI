@@ -321,7 +321,7 @@ function IrrigationPanel({ farm, fieldId }: { farm: any; fieldId: string }) {
     <Card title="Irrigation advice" actions={<Button variant="secondary" needsSignal busy={advise.busy} onClick={() => advise.run(async () => { await api(`/irrigation/fields/${fieldId}/recommendation`, { method: "POST" }); refresh(); })}>Check now</Button>}>
       <SavedNote query={q} />
       <UpgradeAwareError error={advise.error} />
-      {q.isLoading ? <Spinner /> : latest ? (
+      {q.isLoading ? <Spinner /> : q.error && !q.data ? <ErrorNotice error={q.error} /> : latest ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={statusTone(latest.decision)}>{decisionText[latest.decision]}</Badge>

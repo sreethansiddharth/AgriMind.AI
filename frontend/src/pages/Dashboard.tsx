@@ -11,7 +11,7 @@ import MfaNudge from "../components/MfaNudge";
 import { useToast } from "../components/Toast";
 import { SavedNote } from "../components/SavedNote";
 import { Badge, Button, Card, ErrorNotice, Spinner, Stat, statusTone } from "../components/ui";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { useMe } from "../lib/auth";
 import { localToday } from "../lib/calendar";
 import { useOnline } from "../lib/offline/status";
@@ -158,7 +158,7 @@ function HeroWeather({ farms, userId, country }: { farms: any[]; userId?: string
   );
   if (q.isLoading) return <div className={shell}>{header}<div className="mt-2 h-[64px] animate-pulse rounded-xl bg-white/15" /></div>;
   if (!w?.available || !cur || cur.temperature_2m == null) {
-    return <div className={shell}>{header}<p className="mt-2 text-sm text-white/90">{w?.message ?? "Weather isn't available for this place right now."}</p></div>;
+    return <div className={shell}>{header}<p className="mt-2 text-sm text-white/90">{w?.message ?? (q.error instanceof ApiError && q.error.status !== 0 ? q.error.message : "Weather isn't available for this place right now.")}</p></div>;
   }
   const body = (
     <>

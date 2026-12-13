@@ -373,7 +373,9 @@ says you are offline. You cannot sign in offline: it works only for the account 
 - **Looking at what you have already opened:** Home, your farms and their tabs (including calendar, weather, irrigation, money and soil tests),
   crop lists, members, your plant cases and market prices. Only pages you opened while connected are there. Pages showing this saved copy say
   "Saved on this phone, last updated …"; it can be out of date. The note also appears when there seems to be a signal but refreshing fails, or
-  while something older than 10 minutes is still being fetched: the saved copy stays on screen. The weather card on Home says "now" only for an
+  while something older than 10 minutes is still being fetched: the saved copy stays on screen. That is for a lost connection or a server that is
+  busy or failing; if the server answers that you may no longer see something, or that it is gone, the error is shown instead and that saved
+  copy is removed from the phone. The weather card on Home says "now" only for an
   answer a few minutes old, and otherwise "saved" with the time.
 - **Making five kinds of entry:** marking a task done, recording an irrigation, adding an expense or income, saving a soil test, and starting a
   new plant check with photos. The form must be reachable from saved information, so open it once with a signal first.

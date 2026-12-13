@@ -175,13 +175,25 @@ function otherTabChanged(msg: TabMessage) {
   void qc.cancelQueries({ queryKey: ["me"] }).then(() => { qc.setQueryData(["me"], null); });
 }
 
+/** The server itself said this may not be seen any more (access removed) or is no longer there. A lost connection, a server
+ *  error, "too many requests" and a proxy's own page (no error code of ours) are not this. */
+function refused(error: unknown): boolean {
+  const e = error as { status?: number; code?: string } | null | undefined;
+  return (e?.status === 403 || e?.status === 404) && !!e.code && e.code !== "error" && e.code !== "http_error";
+}
+
 /** Call once from main.tsx. */
 export function startOfflineSaving(qc: QueryClient): void {
   client = qc;
   qc.getQueryCache().subscribe((ev) => {
-    if (suspended || !current) return;
-    const key = ev.query?.queryKey?.[0];
-    if (key !== undefined && SAVED_KEYS.has(String(key))) schedule();
+    const key = String(ev.query?.queryKey?.[0]);
+    // Refused on asking again: the old copy goes, from the screen (which then shows the error) and from the phone.
+    if (key !== "me" && (SAVED_KEYS.has(key) || key === "case") && ev.query.state.data !== undefined && refused(ev.query.state.error)) {
+      ev.query.setState({ data: undefined, dataUpdatedAt: 0 });
+      if (!suspended && current) { if (timer) clearTimeout(timer); save(); }   // written at once, not after the usual delay
+      return;
+    }
+    if (!suspended && current && SAVED_KEYS.has(key)) schedule();
   });
   // leaving the page: write what is waiting for the delay
   const flush = () => { if (timer) { clearTimeout(timer); save(); } };
