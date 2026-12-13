@@ -37,6 +37,15 @@ function csrfToken(): string | undefined {
 /** How long a request that must not hang (queued entries, forms, photo uploads) may take before it counts as no connection. */
 const TIMEOUT_MS = 60_000;
 const UPLOAD_TIMEOUT_MS = 180_000;
+const UPLOAD_TIMEOUT_MAX_MS = 30 * 60_000;
+
+/** An upload gets longer the bigger it is (allowing about 2 KB a second), so a very slow signal does not abort the same photo for ever
+ *  and hold up every entry waiting behind it. */
+function uploadTimeout(form: FormData): number {
+  let bytes = 0;
+  form.forEach((value) => { if (value instanceof Blob) bytes += value.size; });
+  return Math.min(UPLOAD_TIMEOUT_MS + Math.ceil(bytes / 2), UPLOAD_TIMEOUT_MAX_MS);
+}
 
 /** ok: new cookies issued. rejected: the server said no (401/403): the session is really gone. unreachable: no answer.
  *  failed: the server answered with something else (5xx). In the last two we do not know, so the session is treated as still there. */
@@ -115,7 +124,7 @@ function toastFailure(e: unknown, method: string, path: string, canWait = false)
 const NO_CONNECTION = "No connection. Check your internet and try again.";
 
 async function request<T = any>(path: string, opts: Options = {}, retry = true): Promise<T> {
-  const limit = opts.timeoutMs ?? (opts.idempotencyKey ? (opts.form ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS) : undefined);
+  const limit = opts.timeoutMs ?? (opts.idempotencyKey ? (opts.form ? uploadTimeout(opts.form) : TIMEOUT_MS) : undefined);
   const ctl = limit ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), limit) : undefined;
   try {
