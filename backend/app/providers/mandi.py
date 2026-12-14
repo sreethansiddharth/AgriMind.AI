@@ -14,6 +14,10 @@ SAMPLE_KEY = "579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b"
 PAGE = 1000
 MAX_PAGES = 100
 SAMPLE_MAX_PAGES = 20
+# The sample key gives 10 rows a request. Asking for one state spends those requests where the farms are.
+SAMPLE_STATE_PAGES = 120         # shared fairly by all the states asked for
+SAMPLE_PAGES_BESIDE_STATES = 5   # still take a little from the rest of the country
+SAMPLE_PAUSE = 1.0               # seconds between state requests, so the service does not refuse them
 USER_AGENT = "AgriMindAI/0.1 (mandi prices)"
 
 
@@ -69,19 +73,50 @@ def _get(params: dict) -> dict:
     raise MandiUnavailable(last)
 
 
-def fetch_snapshot(api_key: str | None) -> tuple[list[dict], bool, str | None]:
-    """Returns (rows, complete, note). Raises MandiUnavailable when not even the first page could be read."""
-    key = api_key or SAMPLE_KEY
-    limit_pages = MAX_PAGES if api_key else SAMPLE_MAX_PAGES
+def _read_states(states) -> tuple[list[dict], list[str]]:
+    """Sample key only. The states take turns, a page each, so a large one cannot use up every request.
+    Returns the rows for these states and the states that were read to the end."""
     rows: list[dict] = []
+    whole: list[str] = []
+    offsets = {s: 0 for s in states}
+    waiting = list(states)
+    pages = 0
+    while waiting and pages < SAMPLE_STATE_PAGES:
+        state = waiting.pop(0)
+        if pages:
+            time.sleep(SAMPLE_PAUSE)
+        pages += 1
+        try:
+            data = _get({"api-key": SAMPLE_KEY, "format": "json", "limit": PAGE, "offset": offsets[state], "filters[state.keyword]": state})
+        except MandiUnavailable:
+            continue  # leave this state; the others and the unfiltered pages are still tried
+        records = data["records"]
+        rows += [p for r in records if isinstance(r, dict) and (p := parse(r))]
+        offsets[state] += len(records)
+        total = int(data.get("total") or 0)
+        if not records or (total and offsets[state] >= total):
+            if offsets[state]:
+                whole.append(state)
+        else:
+            waiting.append(state)
+    return rows, whole
+
+
+def fetch_snapshot(api_key: str | None, states=()) -> tuple[list[dict], bool, str | None]:
+    """Returns (rows, complete, note). Raises MandiUnavailable when nothing at all could be read.
+    `states` matters only without a personal key, which reads everything anyway."""
+    key = api_key or SAMPLE_KEY
+    rows, whole = _read_states(states) if states and not api_key else ([], [])
+    limit_pages = MAX_PAGES if api_key else (SAMPLE_PAGES_BESIDE_STATES if rows else SAMPLE_MAX_PAGES)
+    read = f"all of today's prices for {', '.join(whole)} were read; the rest only partly (sample key)" if whole else None
     offset = 0
     for page in range(limit_pages):
         try:
             data = _get({"api-key": key, "format": "json", "limit": PAGE, "offset": offset})
         except MandiUnavailable as e:
-            if page == 0:
+            if page == 0 and not rows:
                 raise
-            return rows, False, f"stopped early: {e}"
+            return rows, False, read or f"stopped early: {e}"
         records = data["records"]
         if not records:
             return rows, True, None
@@ -90,4 +125,4 @@ def fetch_snapshot(api_key: str | None) -> tuple[list[dict], bool, str | None]:
         total = int(data.get("total") or 0)
         if total and offset >= total:
             return rows, True, None
-    return rows, False, "only part of today's prices were read" + ("" if api_key else " (sample key)")
+    return rows, False, read or ("only part of today's prices were read" + ("" if api_key else " (sample key)"))

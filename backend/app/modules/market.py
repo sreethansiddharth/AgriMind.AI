@@ -13,7 +13,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field as PField
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session as DbSession
 
 from app.ai import regional
@@ -23,7 +23,7 @@ from app.core.database import get_db, utcnow
 from app.core.deps import AuthContext, get_auth
 from app.core.errors import bad_request, not_found
 from app.core.ratelimit import limiter
-from app.models import MandiPrice, MarketSync, PriceWatch
+from app.models import Farm, MandiPrice, MarketSync, PriceWatch
 from app.modules.directory import haversine_km
 from app.modules.notifications import notify
 from app.providers import mandi
@@ -67,6 +67,24 @@ def store(db: DbSession, rows: list[dict]) -> int:
     return written
 
 
+# The price service's own spelling, where it differs from ours.
+SERVICE_STATE_NAMES = {"Kerala": "Keralam"}
+SAMPLE_STATES = 4
+
+
+def wanted_states(db) -> list[str]:
+    """The states with the most farms and price alerts: the sample key can only fetch a little, so fetch theirs first."""
+    counts: dict[str, int] = {}
+    for query in (select(Farm.state, func.count()).where(Farm.deleted_at.is_(None), or_(Farm.country == "IN", Farm.country.is_(None)))
+                  .group_by(Farm.state),
+                  select(PriceWatch.state, func.count()).group_by(PriceWatch.state)):
+        for state, n in db.execute(query):
+            if state and state.strip():
+                name = SERVICE_STATE_NAMES.get(state.strip(), state.strip())
+                counts[name] = counts.get(name, 0) + n
+    return sorted(counts, key=lambda s: (-counts[s], s))[:SAMPLE_STATES]
+
+
 def sync(db: DbSession) -> MarketSync | None:
     """Downloads the current snapshot. Only one runs at a time."""
     if not _sync_lock.acquire(blocking=False):
@@ -76,7 +94,7 @@ def sync(db: DbSession) -> MarketSync | None:
         db.add(run)
         db.commit()
         try:
-            rows, complete, note = mandi.fetch_snapshot(get_settings().data_gov_api_key)
+            rows, complete, note = mandi.fetch_snapshot(get_settings().data_gov_api_key, wanted_states(db))
         except mandi.MandiUnavailable as e:
             run.status, run.message, run.finished_at = "failed", f"The government price service did not answer: {e}"[:300], utcnow()
             db.commit()

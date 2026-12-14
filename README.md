@@ -248,8 +248,9 @@ and restart the backend. To use Gemini instead, set `AGRIMIND_GEMINI_API_KEY` (o
 ## Market prices, Buy inputs and languages
 
 * **Market prices** (`/market`): daily mandi prices from data.gov.in, INR per quintal. Register there for a free API key and set
-  `AGRIMIND_DATA_GOV_API_KEY` in `backend/.env`. Without it the public sample key is used, which is usually rate limited, so the page may
-  stay empty. The feed has no history, so trends build up from the days this server has been running. No price forecast.
+  `AGRIMIND_DATA_GOV_API_KEY` in `backend/.env`. Without it the public sample key is used, which returns 10 records a request and can be rate
+  limited, so the app spends its requests on the states where your farms and price alerts are (up to 4, taking turns) and reads only a little
+  of the rest of India. Markets or crops can be missing, and the page may stay empty. The feed has no history, so trends build up from the days this server has been running. No price forecast.
 * **Buy inputs** (`/shop`): sellers apply and an admin approves them (Admin → Shop). Cash on delivery only; AgriMind handles no money.
   Pesticides are refused by a name filter, which is not exhaustive: review listings. Get legal advice on e-commerce, tax and dealer
   licensing before launch.

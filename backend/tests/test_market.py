@@ -17,7 +17,7 @@ def record(market_name="Pune", modal="2000", when=None, commodity="Onion", distr
 
 
 def feed(monkeypatch, records, complete=True):
-    monkeypatch.setattr(mandi, "fetch_snapshot", lambda key: ([p for r in records if (p := mandi.parse(r))], complete, None))
+    monkeypatch.setattr(mandi, "fetch_snapshot", lambda key, states=(): ([p for r in records if (p := mandi.parse(r))], complete, None))
 
 
 def run_sync():
@@ -112,7 +112,7 @@ def test_failed_download_keeps_old_prices_and_says_so(monkeypatch):
     feed(monkeypatch, [record()])
     run_sync()
 
-    def down(key):
+    def down(key, states=()):
         raise mandi.MandiUnavailable("HTTP 429")
 
     monkeypatch.setattr(mandi, "fetch_snapshot", down)
@@ -123,7 +123,7 @@ def test_failed_download_keeps_old_prices_and_says_so(monkeypatch):
 
 def test_page_view_starts_a_download_only_when_data_is_old(monkeypatch):
     calls = []
-    monkeypatch.setattr(mandi, "fetch_snapshot", lambda key: calls.append(1) or ([], True, None))
+    monkeypatch.setattr(mandi, "fetch_snapshot", lambda key, states=(): calls.append(1) or ([], True, None))
     s = market.get_settings()
     monkeypatch.setattr(s, "market_auto_refresh", True)
     api = make_user("fresh@example.com")
@@ -171,3 +171,73 @@ def test_watch_validation_and_limit():
 def test_market_needs_sign_in():
     for path in ("filters", "watches"):
         assert Api().get(f"/api/v1/market/{path}").status_code == 401
+
+def _service(by_state, rest, fail_state=False, seen=None):
+    """A stand-in for the price service: 10 rows a request, with or without a state filter."""
+    def get(params):
+        state = params.get("filters[state.keyword]")
+        if seen is not None:
+            seen.append((state, params["offset"]))
+        if state and fail_state:
+            raise mandi.MandiUnavailable("HTTP 429")
+        rows = by_state.get(state, []) if state else rest
+        return {"records": rows[params["offset"]:params["offset"] + 10], "total": len(rows)}
+    return get
+
+
+def test_sample_key_reads_the_farmers_states_first(monkeypatch):
+    mine = [record(market_name=f"T{i}", state="Telangana") for i in range(25)]
+    rest = [record(market_name=f"R{i}") for i in range(500)]
+    seen = []
+    monkeypatch.setattr(mandi, "SAMPLE_PAUSE", 0)
+    monkeypatch.setattr(mandi, "_get", _service({"Telangana": mine}, rest, seen=seen))
+    rows, complete, note = mandi.fetch_snapshot(None, ["Telangana"])
+    assert seen[:3] == [("Telangana", 0), ("Telangana", 10), ("Telangana", 20)]
+    assert sum(r["state"] == "Telangana" for r in rows) == 25
+    assert [s for s, _ in seen].count(None) == mandi.SAMPLE_PAGES_BESIDE_STATES
+    assert not complete and "Telangana" in note
+
+
+def test_sample_key_still_reads_something_when_the_state_request_is_refused(monkeypatch):
+    monkeypatch.setattr(mandi, "SAMPLE_PAUSE", 0)
+    monkeypatch.setattr(mandi, "_get", _service({}, [record()], fail_state=True))
+    rows, _, note = mandi.fetch_snapshot(None, ["Telangana"])
+    assert len(rows) == 1 and "Telangana" not in (note or "")
+
+
+def test_sample_key_caps_the_requests_spent_on_states(monkeypatch):
+    big = {s: [record(market_name=f"{s}{i}", state=s) for i in range(2000)] for s in ("A", "B")}
+    seen = []
+    monkeypatch.setattr(mandi, "SAMPLE_PAUSE", 0)
+    monkeypatch.setattr(mandi, "_get", _service(big, [], seen=seen))
+    mandi.fetch_snapshot(None, ["A", "B"])
+    assert len([s for s, _ in seen if s]) == mandi.SAMPLE_STATE_PAGES
+
+
+def test_own_key_ignores_states(monkeypatch):
+    seen = []
+    monkeypatch.setattr(mandi, "_get", _service({}, [record()], seen=seen))
+    rows, complete, _ = mandi.fetch_snapshot("own-key", ["Telangana"])
+    assert len(rows) == 1 and complete and [s for s, _ in seen] == [None]
+
+
+def test_sync_asks_for_the_states_where_farms_are(monkeypatch):
+    asked = []
+    monkeypatch.setattr(mandi, "fetch_snapshot", lambda key, states=(): asked.append(list(states)) or ([], True, None))
+    api = make_user("farmstate@example.com")
+    for name, state in (("A", "Kerala"), ("B", "Telangana"), ("C", "Telangana")):
+        assert api.post("/api/v1/farms", json={"name": name, "country": "IN", "state": state}).status_code == 201
+    run_sync()
+    assert asked == [["Telangana", "Keralam"]]
+
+def test_sample_key_shares_the_requests_between_states(monkeypatch):
+    """One large state must not use up every request and leave the others with nothing."""
+    by = {"Big": [record(market_name=f"B{i}", state="Big") for i in range(5000)],
+          "Small": [record(market_name=f"S{i}", state="Small") for i in range(40)],
+          "Other": [record(market_name=f"O{i}", state="Other") for i in range(5000)]}
+    monkeypatch.setattr(mandi, "SAMPLE_PAUSE", 0)
+    monkeypatch.setattr(mandi, "_get", _service(by, [record(market_name=f"R{i}") for i in range(500)]))
+    rows, _, note = mandi.fetch_snapshot(None, ["Big", "Small", "Other"])
+    got = {s: sum(r["state"] == s for r in rows) for s in by}
+    assert got["Small"] == 40 and "Small" in note
+    assert got["Big"] == got["Other"] == (mandi.SAMPLE_STATE_PAGES - 4) // 2 * 10
