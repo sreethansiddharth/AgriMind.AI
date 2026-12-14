@@ -8,6 +8,7 @@ import { Badge, Button, Card, ErrorNotice, Input, Notice, PageHeader, Select, us
 import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
 import { useKept } from "../lib/kept";
+import { fmtDate, fmtINR } from "../lib/util";
 import CropDetail from "../components/CropDetail";
 import { GroundwaterPanel, WaterMethod, WaterNote, WaterSummary } from "../components/Groundwater";
 import { useCountryOptions } from "../lib/world";
@@ -162,6 +163,17 @@ export default function CropRecommendation() {
                refresh: gwRefresh ? "true" : undefined },
     }),
   });
+  // What markets in the farmer's state paid lately (India only), fetched after the list so it never holds the advice up.
+  const priceCodes = result?.region === "india" && result.location?.state
+    ? [...(result.top ?? []), ...(result.fruits ?? [])].map((c: any) => c.code).join(",") : "";
+  const prices = useQuery({
+    queryKey: ["crop-prices", priceCodes, result?.location?.state, result?.location?.district],
+    enabled: !!priceCodes,
+    retry: false,
+    queryFn: () => api("/market/crop-prices", { toast: false, query: { codes: priceCodes, state: result.location.state, district: result.location.district || undefined,
+      lat: result.location.lat ?? undefined, lon: result.location.lon ?? undefined } }),
+  });
+  const priceOf = (code: string) => (prices.data ? prices.data.prices[code] ?? null : undefined);  // undefined: not known yet
   const plan: any = water.data;
   const order: string[] = plan?.top ? [...plan.top, ...plan.others].map((x: any) => x.code) : [];
   const crops: any[] = result?.top ?? [];
@@ -387,12 +399,13 @@ export default function CropRecommendation() {
               <WaterSummary plan={plan} />
             </>
           )}
-          {shown.map((c: any, i: number) => <CropCard key={c.code} c={c} rank={i + 1} onOpen={() => setOpen(c)} water={plan?.budgets?.[c.code]} acres={plan?.area_acres ?? null} flag={flags[c.code]} />)}
+          {prices.data && crops.length > 0 && <p className="text-xs text-gray-600">Market prices are what was paid recently, not what you will get at harvest, and they do not change the ranking. A higher price does not mean more profit: yields and costs differ. Source: <a className="underline" href={prices.data.source_url} target="_blank" rel="noreferrer">{prices.data.source}</a>.</p>}
+          {shown.map((c: any, i: number) => <CropCard key={c.code} price={priceOf(c.code)} c={c} rank={i + 1} onOpen={() => setOpen(c)} water={plan?.budgets?.[c.code]} acres={plan?.area_acres ?? null} flag={flags[c.code]} />)}
           {result.fruits?.length > 0 && (
             <>
               <h2 className="pt-2 text-lg font-bold">Fruit and nut crops that could also do well here</h2>
               <p className="-mt-2 text-sm text-gray-600">Fruit trees are ranked among themselves, because a fruit crop is rarely planted on as much land as wheat. They take years to pay back, so check demand and your water supply first.</p>
-              {result.fruits.map((c: any) => <CropCard key={c.code} c={c} onOpen={() => setOpen(c)} flag={flags[c.code]} />)}
+              {result.fruits.map((c: any) => <CropCard key={c.code} price={priceOf(c.code)} c={c} onOpen={() => setOpen(c)} flag={flags[c.code]} />)}
             </>
           )}
           {plan && <WaterMethod plan={plan} />}
@@ -429,7 +442,18 @@ export default function CropRecommendation() {
   );
 }
 
-function CropCard({ c, rank, onOpen, water, acres = null, flag = null }: { c: any; rank?: number; onOpen: () => void; water?: any; acres?: number | null; flag?: any }) {
+function PriceLine({ price }: { price: any }) {
+  if (price === null) return <p className="mt-2 text-sm text-gray-500">No market price from your state in the last 7 days.</p>;
+  return (
+    <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-950">
+      <span className="font-semibold">Market price: {fmtINR(price.modal_price)} per quintal</span> for {price.commodity} at {price.market} ({price.district}
+      {price.distance_km != null && `, about ${Math.round(price.distance_km)} km`}) on {fmtDate(price.date)}.
+      {price.state_markets > 1 && <> Middle price across {price.state_markets} markets in your state: {fmtINR(price.state_median)}.</>}
+    </p>
+  );
+}
+
+function CropCard({ c, rank, onOpen, water, acres = null, flag = null, price }: { c: any; rank?: number; onOpen: () => void; water?: any; acres?: number | null; flag?: any; price?: any }) {
   return (
     <Card title={`${rank ? `${rank}. ` : ""}${c.name}`}
       actions={<div className="flex flex-wrap justify-end gap-1">{c.category && <Badge tone="blue">{c.category}</Badge>}<Badge tone={c.evidence === "strong" ? "green" : c.evidence === "moderate" ? "blue" : c.evidence === "mixed" ? "amber" : "gray"}>{c.evidence === "mixed" ? "signals disagree" : `${c.evidence} evidence`}</Badge><Badge tone={c.score >= 70 ? "green" : "amber"}>{c.score}% match</Badge>{c.trusted_list === true && <Badge tone="green">on state crop list</Badge>}</div>}>
@@ -442,6 +466,7 @@ function CropCard({ c, rank, onOpen, water, acres = null, flag = null }: { c: an
           {c.needs_irrigation && <strong className="text-amber-700">Needs irrigation.</strong>}
         </p>
       )}
+      {price !== undefined && <PriceLine price={price} />}
       <div className="mt-2 grid gap-1.5 text-xs">{Object.entries(c.components).map(([k, v]) => (
         <div key={k} className="grid grid-cols-[13rem_1fr_2.5rem] items-center gap-2"><span className="text-gray-600">{COMPONENT_LABEL[k] ?? k}</span><Bar value={v as number} /><span className="text-right">{v as number}</span></div>
       ))}</div>

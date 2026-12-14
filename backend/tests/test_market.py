@@ -241,3 +241,39 @@ def test_sample_key_shares_the_requests_between_states(monkeypatch):
     got = {s: sum(r["state"] == s for r in rows) for s in by}
     assert got["Small"] == 40 and "Small" in note
     assert got["Big"] == got["Other"] == (mandi.SAMPLE_STATE_PAGES - 4) // 2 * 10
+
+def crop_prices(api, codes, **params):
+    r = api.get("/api/v1/market/crop-prices", params={"codes": codes, **params})
+    assert r.status_code == 200, r.text
+    return r.json()["prices"]
+
+
+def test_crop_prices_use_the_nearest_market_and_the_states_middle(monkeypatch):
+    ts = dict(state="Telangana", commodity="Red gram/Arhar/Tur(whole)")
+    feed(monkeypatch, [record("Near", "7000", district="Hyderabad", **ts), record("Far", "9000", district="Adilabad", **ts),
+                       record("Third", "8000", district="Warangal", **ts),
+                       record("Elsewhere", "100", state="Maharashtra", commodity="Red gram/Arhar/Tur(whole)")])
+    run_sync()
+    got = crop_prices(make_user("cp@example.com"), "pigeonpea", state="Telangana", district="Hyderabad", lat=17.38, lon=78.48)["pigeonpea"]
+    assert got["market"] == "Near" and got["modal_price"] == 7000 and got["commodity"].startswith("Red gram")
+    assert got["state_median"] == 8000 and got["state_markets"] == 3
+
+
+def test_crop_prices_leave_out_old_unknown_and_other_states(monkeypatch):
+    old = utcnow().date() - timedelta(days=20)
+    feed(monkeypatch, [record("Old", "2000", old, commodity="Onion", state="Telangana", district="Hyderabad"),
+                       record("Milled", "4000", commodity="Rice", state="Telangana", district="Hyderabad"),
+                       record("Other", "2000", commodity="Potato")])
+    run_sync()
+    assert crop_prices(make_user("cp2@example.com"), "onion,rice,potato,nonsense", state="Telangana") == {}
+
+
+def test_crop_prices_understand_the_services_spelling_of_kerala(monkeypatch):
+    feed(monkeypatch, [record("Aluva", "3000", state="Keralam", district="Ernakulam", commodity="Banana")])
+    run_sync()
+    assert crop_prices(make_user("cp3@example.com"), "banana", state="Kerala")["banana"]["market"] == "Aluva"
+
+
+def test_crop_prices_need_a_sign_in_and_a_state():
+    assert Api().get("/api/v1/market/crop-prices", params={"codes": "onion", "state": "Punjab"}).status_code == 401
+    assert make_user("cp4@example.com").get("/api/v1/market/crop-prices", params={"codes": "onion"}).status_code == 422

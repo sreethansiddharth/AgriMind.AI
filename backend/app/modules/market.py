@@ -198,6 +198,49 @@ def _price_out(p: MandiPrice, lat=None, lon=None) -> dict:
             "distance_km": distance_km(lat, lon, p.state, p.district)}
 
 
+# Crop advisor codes -> the price service's commodity names, in order of preference. Only names that mean the same
+# produce: for example rice is matched to paddy (what a farmer sells), not to milled rice.
+CROP_COMMODITIES = {
+    "rice": ("Paddy(Common)", "Paddy(Fine/Superfine/Grade A)"), "wheat": ("Wheat",), "maize": ("Maize",), "cotton": ("Cotton",),
+    "sugarcane": ("Sugarcane",), "soybean": ("Soyabean",), "groundnut": ("Groundnut", "Groundnut pods(raw)"),
+    "chickpea": ("Bengal Gram(Gram)(Whole)",), "pigeonpea": ("Red gram/Arhar/Tur(whole)",), "green_gram": ("Green Gram(Moong)(Whole)",),
+    "lentil": ("Lentil(Masur)(Whole)",), "mustard": ("Mustard",), "sunflower": ("Sunflower",), "bajra": ("Bajra(Pearl Millet/Cumbu)",),
+    "jowar": ("Jowar(Sorghum)",), "potato": ("Potato",), "tomato": ("Tomato",), "onion": ("Onion",), "turmeric": ("Turmeric",),
+    "banana": ("Banana",), "barley": ("Barley(Jau)",), "cassava": ("Tapioca",), "sweet_potato": ("Sweet Potato",),
+    "coconut": ("Coconut",), "coffee": ("Coffee",), "apple": ("Apple",), "grape": ("Grapes",), "citrus": ("Orange", "Lemon"),
+    "mango": ("Mango",), "cabbage": ("Cabbage",), "carrot": ("Carrot",), "cucumber": ("Cucumbar(Kheera)",),
+    "pepper": ("Green Chilli", "Capsicum", "Chilly Capsicum"), "eggplant": ("Brinjal",), "peas": ("Green Peas", "Peas Wet"),
+    "beans": ("Beans", "French Beans(Frasbean)"), "watermelon": ("Water Melon",), "pumpkin": ("Pumpkin",), "garlic": ("Garlic",),
+    "papaya": ("Papaya",), "guava": ("Guava",), "pineapple": ("Pineapple",), "pomegranate": ("Pomegranate",),
+}
+RECENT_DAYS = 7
+
+
+@router.get("/crop-prices")
+def crop_prices(codes: str = Query(max_length=600), state: str = Query(min_length=1, max_length=80), district: str | None = Query(default=None, max_length=80),
+                lat: float | None = Query(default=None, ge=-90, le=90), lon: float | None = Query(default=None, ge=-180, le=180),
+                _: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
+    """What markets in the farmer's state paid lately for the advised crops. It never changes the advice itself."""
+    ensure_fresh(db)
+    state = SERVICE_STATE_NAMES.get(state.strip(), state.strip())
+    since = utcnow().date() - timedelta(days=RECENT_DAYS)
+    out = {}
+    for code in [c.strip() for c in codes.split(",")][:40]:
+        for commodity in CROP_COMMODITIES.get(code, ()):
+            items = [_price_out(p, lat, lon) for p in latest_by_market(db, commodity, state) if p.arrival_date >= since]
+            if not items:
+                continue
+            mine = (district or "").strip().lower()
+            best = min(items, key=lambda x: (x["district"].lower() != mine, x["distance_km"] is None, x["distance_km"] or 0, -x["modal_price"]))
+            ordered = sorted(x["modal_price"] for x in items)
+            mid = len(ordered) // 2
+            out[code] = {**{k: best[k] for k in ("commodity", "variety", "market", "district", "modal_price", "date", "distance_km")},
+                         "state_median": ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2,
+                         "state_markets": len({(x["district"], x["market"]) for x in items})}
+            break
+    return {"prices": out, "unit": "INR per quintal", "source": SOURCE, "source_url": SOURCE_URL}
+
+
 @router.get("/filters")
 def filters(state: str | None = None, _: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     ensure_fresh(db)
