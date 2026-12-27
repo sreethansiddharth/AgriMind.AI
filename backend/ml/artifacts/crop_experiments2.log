@@ -1,0 +1,27 @@
+crops with rules: 19 of 23
+
+== HELD-OUT STATES   (model alone -> inside the app's blend with the rules)
+rules only                                                        0.337
+current model (RF classifier)                            0.745 -> 0.742
+new: neighbours 0.0, k=6, scale 120 km                       0.765 -> share/10% 0.742 | sqrt(share/25%) 0.727 | P(main crop) 0.744
+new: neighbours 0.3, k=6, scale 120 km                       0.774 -> share/10% 0.747 | sqrt(share/25%) 0.740 | P(main crop) 0.753
+new: neighbours 0.5, k=6, scale 120 km                       0.776 -> share/10% 0.744 | sqrt(share/25%) 0.737 | P(main crop) 0.750
+new: neighbours 0.7, k=6, scale 120 km                       0.767 -> share/10% 0.740 | sqrt(share/25%) 0.732 | P(main crop) 0.741
+new: neighbours 0.5, k=4, scale 120 km                       0.779 -> share/10% 0.755 | sqrt(share/25%) 0.746 | P(main crop) 0.756
+new: neighbours 0.5, k=10, scale 120 km                       0.775 -> share/10% 0.743 | sqrt(share/25%) 0.736 | P(main crop) 0.747
+new: neighbours 0.5, k=6, scale  60 km                       0.776 -> share/10% 0.753 | sqrt(share/25%) 0.742 | P(main crop) 0.753
+new: neighbours 0.5, k=6, scale 250 km                       0.774 -> share/10% 0.741 | sqrt(share/25%) 0.735 | P(main crop) 0.746
+new: neighbours 0.6, k=8, scale  80 km                       0.776 -> share/10% 0.747 | sqrt(share/25%) 0.741 | P(main crop) 0.747
+
+== HELD-OUT DISTRICTS   (model alone -> inside the app's blend with the rules)
+rules only                                                        0.337
+current model (RF classifier)                            0.861 -> 0.829
+new: neighbours 0.0, k=6, scale 120 km                       0.893 -> share/10% 0.835 | sqrt(share/25%) 0.828 | P(main crop) 0.853
+new: neighbours 0.3, k=6, scale 120 km                       0.903 -> share/10% 0.849 | sqrt(share/25%) 0.841 | P(main crop) 0.862
+new: neighbours 0.5, k=6, scale 120 km                       0.906 -> share/10% 0.854 | sqrt(share/25%) 0.843 | P(main crop) 0.861
+new: neighbours 0.7, k=6, scale 120 km                       0.903 -> share/10% 0.857 | sqrt(share/25%) 0.846 | P(main crop) 0.860
+new: neighbours 0.5, k=4, scale 120 km                       0.910 -> share/10% 0.858 | sqrt(share/25%) 0.845 | P(main crop) 0.864
+new: neighbours 0.5, k=10, scale 120 km                       0.897 -> share/10% 0.847 | sqrt(share/25%) 0.838 | P(main crop) 0.855
+new: neighbours 0.5, k=6, scale  60 km                       0.911 -> share/10% 0.856 | sqrt(share/25%) 0.846 | P(main crop) 0.863
+new: neighbours 0.5, k=6, scale 250 km                       0.903 -> share/10% 0.851 | sqrt(share/25%) 0.840 | P(main crop) 0.859
+new: neighbours 0.6, k=8, scale  80 km                       0.905 -> share/10% 0.855 | sqrt(share/25%) 0.846 | P(main crop) 0.860

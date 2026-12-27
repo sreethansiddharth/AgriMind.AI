@@ -1,0 +1,359 @@
+{
+ "backbone": "dinov2_vits14",
+ "C": 0.03,
+ "temperature": 1.014,
+ "confidence_threshold": 0.79,
+ "classes": 122,
+ "unsupported_classes": {
+  "broccoli__ring_spot": 7,
+  "celery__anthracnose": 7,
+  "coffee__black_rot": 2,
+  "coffee__brown_eye_spot": 11,
+  "peach__anthracnose": 6,
+  "peach__rust": 4,
+  "plum__bacterial_spot": 6,
+  "plum__rust": 11,
+  "raspberry__leaf_spot": 8
+ },
+ "train_images": 15514,
+ "test": {
+  "plantdoc": {
+   "n": 236,
+   "accuracy": 0.581,
+   "accuracy_ci95": [
+    0.521,
+    0.644
+   ],
+   "macro_f1": 0.602,
+   "crop_conditioned_accuracy": 0.695,
+   "crop_only_accuracy": 0.826,
+   "ece": 0.057,
+   "top3": 0.869,
+   "ece_before_calibration": 0.062,
+   "at_threshold": {
+    "coverage": 0.301,
+    "precision": 0.873
+   },
+   "images_in_unsupported_classes_excluded": 0,
+   "worst_classes": {
+    "tomato__mosaic_virus": {
+     "n": 10,
+     "recall": 0.1
+    },
+    "tomato__bacterial_spot": {
+     "n": 9,
+     "recall": 0.11
+    },
+    "grape__black_rot": {
+     "n": 8,
+     "recall": 0.25
+    },
+    "tomato__healthy": {
+     "n": 8,
+     "recall": 0.25
+    },
+    "squash__powdery_mildew": {
+     "n": 6,
+     "recall": 0.33
+    },
+    "potato__late_blight": {
+     "n": 8,
+     "recall": 0.38
+    },
+    "maize__northern_leaf_blight": {
+     "n": 12,
+     "recall": 0.42
+    },
+    "tomato__septoria_leaf_spot": {
+     "n": 11,
+     "recall": 0.45
+    }
+   },
+   "top_confusions": [
+    {
+     "true": "maize__northern_leaf_blight",
+     "predicted": "maize__gray_leaf_spot",
+     "count": 6
+    },
+    {
+     "true": "potato__early_blight",
+     "predicted": "potato__late_blight",
+     "count": 3
+    },
+    {
+     "true": "potato__late_blight",
+     "predicted": "potato__early_blight",
+     "count": 3
+    },
+    {
+     "true": "tomato__late_blight",
+     "predicted": "tomato__early_blight",
+     "count": 3
+    },
+    {
+     "true": "grape__black_rot",
+     "predicted": "grape__downy_mildew",
+     "count": 3
+    },
+    {
+     "true": "grape__black_rot",
+     "predicted": "grape__leaf_spot",
+     "count": 3
+    },
+    {
+     "true": "apple__scab",
+     "predicted": "apple__rust",
+     "count": 2
+    },
+    {
+     "true": "apple__healthy",
+     "predicted": "apple__rust",
+     "count": 2
+    }
+   ]
+  },
+  "plantseg": {
+   "n": 1540,
+   "accuracy": 0.738,
+   "accuracy_ci95": [
+    0.718,
+    0.759
+   ],
+   "macro_f1": 0.705,
+   "crop_conditioned_accuracy": 0.844,
+   "crop_only_accuracy": 0.864,
+   "ece": 0.026,
+   "top3": 0.916,
+   "ece_before_calibration": 0.028,
+   "at_threshold": {
+    "coverage": 0.49,
+    "precision": 0.92
+   },
+   "images_in_unsupported_classes_excluded": 21,
+   "worst_classes": {
+    "bell_pepper__frogeye_leaf_spot": {
+     "n": 5,
+     "recall": 0.0
+    },
+    "zucchini__downy_mildew": {
+     "n": 5,
+     "recall": 0.2
+    },
+    "wheat__bacterial_leaf_streak_black_chaff": {
+     "n": 19,
+     "recall": 0.21
+    },
+    "cabbage__alternaria_leaf_spot": {
+     "n": 9,
+     "recall": 0.22
+    },
+    "bean__mosaic_virus": {
+     "n": 10,
+     "recall": 0.3
+    },
+    "eggplant__cercospora_leaf_spot": {
+     "n": 6,
+     "recall": 0.33
+    },
+    "tomato__mosaic_virus": {
+     "n": 9,
+     "recall": 0.33
+    },
+    "tomato__bacterial_leaf_spot": {
+     "n": 17,
+     "recall": 0.35
+    }
+   },
+   "top_confusions": [
+    {
+     "true": "squash__powdery_mildew",
+     "predicted": "zucchini__powdery_mildew",
+     "count": 16
+    },
+    {
+     "true": "apple__scab",
+     "predicted": "apple__black_rot",
+     "count": 7
+    },
+    {
+     "true": "zucchini__powdery_mildew",
+     "predicted": "squash__powdery_mildew",
+     "count": 7
+    },
+    {
+     "true": "maize__gray_leaf_spot",
+     "predicted": "maize__northern_leaf_blight",
+     "count": 6
+    },
+    {
+     "true": "rice__sheath_blight",
+     "predicted": "ginger__sheath_blight",
+     "count": 6
+    },
+    {
+     "true": "tomato__bacterial_leaf_spot",
+     "predicted": "tomato__septoria_leaf_spot",
+     "count": 6
+    },
+    {
+     "true": "bean__mosaic_virus",
+     "predicted": "soybean__mosaic_virus",
+     "count": 5
+    },
+    {
+     "true": "ginger__sheath_blight",
+     "predicted": "rice__sheath_blight",
+     "count": 5
+    }
+   ]
+  },
+  "plantvillage": {
+   "n": 2245,
+   "accuracy": 0.965,
+   "accuracy_ci95": [
+    0.956,
+    0.972
+   ],
+   "macro_f1": 0.965,
+   "crop_conditioned_accuracy": 0.967,
+   "crop_only_accuracy": 0.997,
+   "ece": 0.08,
+   "top3": 0.998,
+   "ece_before_calibration": 0.077,
+   "at_threshold": {
+    "coverage": 0.824,
+    "precision": 0.998
+   },
+   "images_in_unsupported_classes_excluded": 0,
+   "worst_classes": {
+    "tomato__early_blight": {
+     "n": 60,
+     "recall": 0.8
+    },
+    "maize__northern_leaf_blight": {
+     "n": 60,
+     "recall": 0.83
+    },
+    "tomato__septoria_leaf_spot": {
+     "n": 60,
+     "recall": 0.85
+    },
+    "tomato__late_blight": {
+     "n": 60,
+     "recall": 0.87
+    },
+    "maize__gray_leaf_spot": {
+     "n": 60,
+     "recall": 0.88
+    },
+    "tomato__spider_mites": {
+     "n": 60,
+     "recall": 0.92
+    },
+    "potato__late_blight": {
+     "n": 60,
+     "recall": 0.93
+    },
+    "tomato__leaf_mold": {
+     "n": 60,
+     "recall": 0.93
+    }
+   },
+   "top_confusions": [
+    {
+     "true": "maize__gray_leaf_spot",
+     "predicted": "maize__northern_leaf_blight",
+     "count": 7
+    },
+    {
+     "true": "maize__northern_leaf_blight",
+     "predicted": "maize__gray_leaf_spot",
+     "count": 6
+    },
+    {
+     "true": "tomato__spider_mites",
+     "predicted": "tomato__target_spot",
+     "count": 5
+    },
+    {
+     "true": "tomato__early_blight",
+     "predicted": "tomato__septoria_leaf_spot",
+     "count": 4
+    },
+    {
+     "true": "tomato__late_blight",
+     "predicted": "tomato__early_blight",
+     "count": 4
+    },
+    {
+     "true": "tomato__septoria_leaf_spot",
+     "predicted": "tomato__target_spot",
+     "count": 4
+    },
+    {
+     "true": "maize__northern_leaf_blight",
+     "predicted": "maize__rust",
+     "count": 3
+    },
+    {
+     "true": "grape__black_rot",
+     "predicted": "grape__esca",
+     "count": 3
+    }
+   ]
+  }
+ },
+ "ablation_lab_only": {
+  "plantvillage": {
+   "accuracy_on_covered_classes": 0.974,
+   "n": 2245
+  },
+  "plantdoc": {
+   "accuracy_on_covered_classes": 0.381,
+   "n": 236
+  },
+  "plantseg": {
+   "accuracy_on_covered_classes": 0.343,
+   "n": 361
+  }
+ },
+ "background_photos": {
+  "n": 300,
+  "mean_confidence": 0.239,
+  "share_above_threshold": 0.0,
+  "plantdoc_test_mean_confidence": 0.638
+ },
+ "within_crop_confidence_bins": {
+  "note": "Field photos (PlantDoc + PlantSeg test) when the farmer's crop is known: how often the top answer was right at each confidence level.",
+  "bins": [
+   {
+    "min": 0.79,
+    "max": 1.0,
+    "n": 1194,
+    "share_of_photos": 0.672,
+    "accuracy": 0.949
+   },
+   {
+    "min": 0.65,
+    "max": 0.79,
+    "n": 214,
+    "share_of_photos": 0.12,
+    "accuracy": 0.734
+   },
+   {
+    "min": 0.5,
+    "max": 0.65,
+    "n": 221,
+    "share_of_photos": 0.124,
+    "accuracy": 0.525
+   },
+   {
+    "min": 0.3,
+    "max": 0.5,
+    "n": 139,
+    "share_of_photos": 0.078,
+    "accuracy": 0.41
+   }
+  ]
+ }
+}
