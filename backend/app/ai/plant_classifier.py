@@ -1,4 +1,4 @@
-"""Trained plant-condition classifier (DINOv2 features + calibrated head, exported to ONNX by ml/plant/export.py).
+"""Trained plant-condition classifier (DINOv2 features + calibrated head, fine-tuned and exported to ONNX by ml/plant/finetune_export.py).
 
 Used by the Plant Doctor alongside the general-purpose AI photo reader. It only speaks about the crop/condition pairs it was
 trained on (see app/ai/models/plant_condition.json for the list, licences and measured accuracy). Everything here fails
@@ -123,7 +123,7 @@ class PlantClassifier:
             out["within_crop"] = [{"label": self.classes[idx[j]], "p": float(sub[j])} for j in top]
             out["share_of_probability_on_crop"] = float(probs[idx].sum())
             # "This does not look like <crop>": judged on total probability per crop (more reliable than one class). Measured on held-out
-            # field photos: wrongly flags the right crop 2.4% of the time and catches a wrong crop 78% of the time.
+            # field photos: wrongly flags the right crop 1.5% of the time (version 1 caught a wrong crop 78% of the time; not re-measured since).
             masses: dict[str, float] = {}
             for cr, p in zip(self.crops, probs):
                 masses[cr] = masses.get(cr, 0.0) + float(p)

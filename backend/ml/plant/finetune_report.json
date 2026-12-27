@@ -1,0 +1,311 @@
+{
+ "backbone": "dinov2_vitb14, last 4 blocks fine-tuned",
+ "epoch": 4,
+ "field_validation": {
+  "top1": 0.798,
+  "crop_known": 0.886
+ },
+ "temperature": 0.729,
+ "confidence_threshold": 0.67,
+ "classes": 122,
+ "test": {
+  "plantdoc": {
+   "n": 236,
+   "accuracy": 0.742,
+   "accuracy_ci95": [
+    0.691,
+    0.797
+   ],
+   "macro_f1": 0.749,
+   "crop_conditioned_accuracy": 0.814,
+   "crop_conditioned_ci95": [
+    0.763,
+    0.864
+   ],
+   "crop_only_accuracy": 0.911,
+   "ece": 0.083,
+   "top3": 0.958,
+   "at_threshold": {
+    "coverage": 0.784,
+    "precision": 0.832
+   },
+   "at_threshold_crop_known": {
+    "coverage": 0.877,
+    "precision": 0.884
+   }
+  },
+  "plantseg": {
+   "n": 1540,
+   "accuracy": 0.812,
+   "accuracy_ci95": [
+    0.79,
+    0.831
+   ],
+   "macro_f1": 0.784,
+   "crop_conditioned_accuracy": 0.906,
+   "crop_conditioned_ci95": [
+    0.892,
+    0.921
+   ],
+   "crop_only_accuracy": 0.893,
+   "ece": 0.036,
+   "top3": 0.951,
+   "at_threshold": {
+    "coverage": 0.784,
+    "precision": 0.897
+   },
+   "at_threshold_crop_known": {
+    "coverage": 0.925,
+    "precision": 0.939
+   }
+  },
+  "plantvillage": {
+   "n": 2248,
+   "accuracy": 0.973,
+   "accuracy_ci95": [
+    0.967,
+    0.98
+   ],
+   "macro_f1": 0.974,
+   "crop_conditioned_accuracy": 0.98,
+   "crop_conditioned_ci95": [
+    0.974,
+    0.986
+   ],
+   "crop_only_accuracy": 0.992,
+   "ece": 0.039,
+   "top3": 0.997,
+   "at_threshold": {
+    "coverage": 0.944,
+    "precision": 0.99
+   },
+   "at_threshold_crop_known": {
+    "coverage": 0.976,
+    "precision": 0.99
+   }
+  }
+ },
+ "test_clean": {
+  "plantdoc": {
+   "n": 202,
+   "accuracy": 0.752,
+   "accuracy_ci95": [
+    0.693,
+    0.817
+   ],
+   "macro_f1": 0.749,
+   "crop_conditioned_accuracy": 0.827,
+   "crop_conditioned_ci95": [
+    0.777,
+    0.876
+   ],
+   "crop_only_accuracy": 0.906,
+   "ece": 0.063,
+   "top3": 0.95,
+   "at_threshold": {
+    "coverage": 0.757,
+    "precision": 0.863
+   },
+   "at_threshold_crop_known": {
+    "coverage": 0.856,
+    "precision": 0.913
+   }
+  },
+  "plantseg": {
+   "n": 1276,
+   "accuracy": 0.824,
+   "accuracy_ci95": [
+    0.803,
+    0.844
+   ],
+   "macro_f1": 0.784,
+   "crop_conditioned_accuracy": 0.908,
+   "crop_conditioned_ci95": [
+    0.893,
+    0.924
+   ],
+   "crop_only_accuracy": 0.901,
+   "ece": 0.02,
+   "top3": 0.948,
+   "at_threshold": {
+    "coverage": 0.771,
+    "precision": 0.914
+   },
+   "at_threshold_crop_known": {
+    "coverage": 0.919,
+    "precision": 0.941
+   }
+  }
+ },
+ "previous_model": {
+  "test": {
+   "plantdoc": {
+    "n": 236,
+    "accuracy": 0.581,
+    "accuracy_ci95": [
+     0.517,
+     0.644
+    ],
+    "macro_f1": 0.602,
+    "crop_conditioned_accuracy": 0.691,
+    "crop_conditioned_ci95": [
+     0.631,
+     0.746
+    ],
+    "crop_only_accuracy": 0.839,
+    "ece": 0.067,
+    "top3": 0.86,
+    "at_threshold": {
+     "coverage": 0.318,
+     "precision": 0.88
+    },
+    "at_threshold_crop_known": {
+     "coverage": 0.521,
+     "precision": 0.894
+    }
+   },
+   "plantseg": {
+    "n": 1540,
+    "accuracy": 0.743,
+    "accuracy_ci95": [
+     0.723,
+     0.765
+    ],
+    "macro_f1": 0.708,
+    "crop_conditioned_accuracy": 0.847,
+    "crop_conditioned_ci95": [
+     0.83,
+     0.864
+    ],
+    "crop_only_accuracy": 0.865,
+    "ece": 0.026,
+    "top3": 0.917,
+    "at_threshold": {
+     "coverage": 0.489,
+     "precision": 0.92
+    },
+    "at_threshold_crop_known": {
+     "coverage": 0.697,
+     "precision": 0.955
+    }
+   },
+   "plantvillage": {
+    "n": 2248,
+    "accuracy": 0.979,
+    "accuracy_ci95": [
+     0.973,
+     0.984
+    ],
+    "macro_f1": 0.979,
+    "crop_conditioned_accuracy": 0.98,
+    "crop_conditioned_ci95": [
+     0.974,
+     0.986
+    ],
+    "crop_only_accuracy": 0.998,
+    "ece": 0.086,
+    "top3": 0.996,
+    "at_threshold": {
+     "coverage": 0.825,
+     "precision": 0.999
+    },
+    "at_threshold_crop_known": {
+     "coverage": 0.874,
+     "precision": 0.997
+    }
+   }
+  },
+  "test_clean": {
+   "plantdoc": {
+    "n": 202,
+    "accuracy": 0.579,
+    "accuracy_ci95": [
+     0.515,
+     0.649
+    ],
+    "macro_f1": 0.592,
+    "crop_conditioned_accuracy": 0.693,
+    "crop_conditioned_ci95": [
+     0.629,
+     0.752
+    ],
+    "crop_only_accuracy": 0.827,
+    "ece": 0.065,
+    "top3": 0.842,
+    "at_threshold": {
+     "coverage": 0.307,
+     "precision": 0.935
+    },
+    "at_threshold_crop_known": {
+     "coverage": 0.51,
+     "precision": 0.913
+    }
+   },
+   "plantseg": {
+    "n": 1276,
+    "accuracy": 0.744,
+    "accuracy_ci95": [
+     0.719,
+     0.77
+    ],
+    "macro_f1": 0.69,
+    "crop_conditioned_accuracy": 0.836,
+    "crop_conditioned_ci95": [
+     0.816,
+     0.855
+    ],
+    "crop_only_accuracy": 0.874,
+    "ece": 0.039,
+    "top3": 0.913,
+    "at_threshold": {
+     "coverage": 0.458,
+     "precision": 0.94
+    },
+    "at_threshold_crop_known": {
+     "coverage": 0.679,
+     "precision": 0.953
+    }
+   }
+  }
+ },
+ "within_crop_confidence_bins": {
+  "note": "Field test photos without a near-copy in training, farmer's crop known: how often the top answer was right at each confidence level.",
+  "bins": [
+   {
+    "min": 0.67,
+    "max": 1.0,
+    "n": 1346,
+    "share_of_photos": 0.911,
+    "accuracy": 0.938
+   },
+   {
+    "min": 0.5,
+    "max": 0.67,
+    "n": 105,
+    "share_of_photos": 0.071,
+    "accuracy": 0.514
+   },
+   {
+    "min": 0.3,
+    "max": 0.5,
+    "n": 25,
+    "share_of_photos": 0.017,
+    "accuracy": 0.4
+   }
+  ],
+  "accuracy_all": 0.897
+ },
+ "crop_check": {
+  "right_crop_wrongly_flagged": 0.015
+ },
+ "background_photos": {
+  "set": "300 everyday photos without crop leaves (Imagenette validation)",
+  "mean_confidence": 0.101,
+  "share_above_threshold": 0.003,
+  "previous_model": {
+   "mean_confidence": 0.227,
+   "share_above_threshold": 0.01
+  }
+ },
+ "near_copies": "About 17% of PlantSeg and 14% of PlantDoc test photos have a near-identical copy (cosine similarity of DINOv2 features >= 0.95) among the training photos, and about 30% of such pairs carry different disease labels. 'test_clean' leaves those photos out."
+}

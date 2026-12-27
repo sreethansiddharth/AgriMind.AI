@@ -1,4 +1,37 @@
-# Plant Doctor — trained leaf-condition model: training and test report
+# Plant Doctor leaf model, version 3 (December 2026)
+
+DINOv2 ViT-B/14 with its last 4 blocks fine-tuned on the same training photos as version 1 (`finetune.py`), calibrated, and stored with 8-bit weights
+(`shrink.py`, `finetune_export.py`). Numbers below are from the exact file the app loads. Epoch, temperature and threshold were chosen on validation photos only.
+Version 1, a frozen ViT-S/14 with a linear head, is described further down.
+
+| Test photos | Photos | v1 accuracy | v3 accuracy (95% range) | v1, crop known | v3, crop known |
+|---|---|---|---|---|---|
+| PlantDoc (field) | 236 | 58.1% | **74.2%** (69–80) | 69.1% | **81.4%** |
+| PlantDoc, no near-copies | 202 | 57.9% | **75.2%** (69–82) | 69.3% | **82.7%** |
+| PlantSeg (field) | 1,540 | 74.3% | **81.2%** (79–83) | 84.7% | **90.6%** |
+| PlantSeg, no near-copies | 1,276 | 74.4% | **82.4%** (80–84) | 83.6% | **90.8%** |
+| PlantVillage (lab) | 2,248 | 97.9% | **97.3%** (97–98) | 98.0% | **98.0%** |
+
+* **Near-copies:** About 17% of PlantSeg and 14% of PlantDoc test photos have a near-identical copy (cosine similarity of DINOv2 features >= 0.95) among the training photos, and about 30% of such pairs carry different disease labels. 'test_clean' leaves those photos out.
+* **The lab row** uses a new split of PlantVillage, kept apart by leaf where the dataset says which leaf a photo shows. v1 may have trained on some of these photos, so its lab score here can be flattered.
+* **"Confident"** now means p >= 0.67. Crop known, photos without near-copies: PlantSeg 94.1% right on 91.9% of photos
+  (v1: 95.3% on 67.9%); PlantDoc 91.3% on 85.6%
+  (v1: 91.3% on 51.0%). So it answers far more photos, and is wrong slightly more often on PlantSeg.
+* **Wrong-crop warning:** wrongly flags the right crop on 1.5% of field photos. How often it catches a wrong crop was not re-measured.
+* **Photos with no leaf:** of 300 everyday photos, 0.3% passed the threshold (v1: 1.0%).
+* **Speed:** about half a second a photo on 2 CPU cores, slower than v1.
+
+| Model confidence (crop known) | Share of field photos | Right |
+|---|---|---|
+| 67–100% | 91% | 94% |
+| 50–67% | 7% | 51% |
+| 30–50% | 2% | 40% |
+
+Not tested on photos from Indian farms. PlantSeg is **CC BY-NC**: this model may not be used commercially without permission, or retraining without it.
+
+---
+
+# Version 1: training and test report
 
 Model: frozen DINOv2 ViT-S/14 image features + logistic-regression head (122 crop/condition classes, 15,514 training photos),
 temperature-calibrated, exported to ONNX (`app/ai/models/plant_condition.onnx`). Full numbers: `artifacts/report.json`.

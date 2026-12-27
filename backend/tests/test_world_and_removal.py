@@ -42,7 +42,7 @@ def test_soil_and_irrigation_helpers_cover_new_types():
     assert world.is_irrigated("drip") and not world.is_irrigated("rainfed") and not world.is_irrigated(None)
 
 
-def test_crop_advisor_outside_india_uses_rules_and_country_statistics_only(monkeypatch):
+def test_crop_advisor_outside_india_uses_no_india_trained_models(monkeypatch):
     from app.modules import crop_recommendation as cr
 
     months = [{"month": m, "temp_c": t, "rain_mm": r, "rh": None} for m, (t, r) in enumerate(
@@ -54,7 +54,7 @@ def test_crop_advisor_outside_india_uses_rules_and_country_statistics_only(monke
     names = [c["name"] for c in r["top"]]
     assert any(n in names for n in ("Barley", "Oats", "Rapeseed / canola", "Sugar beet", "Garden / field peas", "Cabbage", "Apple", "Carrot", "Lettuce"))
     assert "Rice (paddy)" not in names and "Banana" not in names and "Oil palm" not in names  # tropical crops do not fit a cool Dutch climate
-    assert all({"rules", "prevalence"} <= set(c["components"]) <= {"rules", "prevalence", "country_history"} and c["evidence"] == "limited" for c in r["top"]) and "Outside India" in r["disclaimer"]
+    assert all({"rules", "prevalence"} <= set(c["components"]) <= {"rules", "prevalence", "country_history", "nearby_history"} and c["evidence"] == "limited" for c in r["top"]) and "Outside India" in r["disclaimer"]
     assert [c["name"] for c in r["top"]][:1] and all(c.get("category") for c in r["top"])
     # no more than 3 staples among the leading picks, and fruit gets its own list with the cold-winter rules applied
     assert sum(c["category"] in ("cereal", "legume", "oilseed") for c in r["top"]) <= 3

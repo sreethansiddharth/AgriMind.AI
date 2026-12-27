@@ -133,20 +133,22 @@ def _register_plant_model(db) -> None:
     if not card_path.exists():
         return
     card = json.loads(card_path.read_text(encoding="utf-8"))
-    if db.scalar(select(ModelVersion).where(ModelVersion.task == "plant_condition", ModelVersion.version == "1")):
+    number = card.get("version", "plant-condition-1").rsplit("-", 1)[-1]
+    if db.scalar(select(ModelVersion).where(ModelVersion.task == "plant_condition", ModelVersion.version == number)):
         return
+    for old in db.scalars(select(ModelVersion).where(ModelVersion.task == "plant_condition", ModelVersion.status == "active")):
+        old.status = "inactive"   # the model file on disk is the new one, so an earlier entry no longer describes what runs
     ev = card["evaluation"]
     crops: dict[str, list[str]] = {}
     for c in card["classes"]:
         crop, cond = c.split("__", 1)
         crops.setdefault(crop, []).append(cond)
     db.add(ModelVersion(
-        task="plant_condition", name="Leaf condition classifier (DINOv2 + head)", version="1", provider="onnx_dinov2", status="active",
+        task="plant_condition", name="Leaf condition classifier (DINOv2)", version=number, provider="onnx_dinov2", status="active",
         activated_at=utcnow(),
         supported_scope={"crops": crops, "confidence_threshold": card["confidence_threshold"], "limitations": card["limitations"],
                          "data": card["data"], "merge_notes": card["merge_notes"]},
-        evaluation={"test": ev["test"], "background_photos": ev["background_photos"], "lab_only_training_ablation": ev["ablation_lab_only"],
-                    "unsupported_classes": ev["unsupported_classes"]},
+        evaluation={k: ev[k] for k in ("test", "test_clean", "previous_model", "background_photos", "near_copies", "ablation_lab_only", "unsupported_classes") if k in ev},
         notes="Runs beside the general-purpose AI photo reader. PlantSeg data is CC BY-NC: obtain permission or retrain without it before commercial use.",
     ))
 
