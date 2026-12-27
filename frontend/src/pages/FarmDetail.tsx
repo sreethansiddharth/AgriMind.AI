@@ -13,7 +13,7 @@ import { confirmToast } from "../lib/toast";
 import { useMe } from "../lib/auth";
 import { localToday } from "../lib/calendar";
 import { useI18n } from "../lib/i18n";
-import { fmtDate, fmtINR, label, today } from "../lib/util";
+import { fmtDate, fmtMoney, label, today } from "../lib/util";
 import { useCountryOptions } from "../lib/world";
 import { FarmForm, UNITS, UpgradeAwareError } from "./Farms";
 
@@ -428,27 +428,28 @@ function MoneyTab({ farm }: { farm: any }) {
   if (q.error && !q.data) return <ErrorNotice error={q.error} />;
   const d = q.data;
   const cats = d.categories[f.kind];
+  const money = (n: number, currency = d.currency ?? "INR") => fmtMoney(n, currency);
   return (
     <div className="space-y-4">
       <SavedNote query={q} />
       <div className="grid grid-cols-3 gap-3 text-center">
-        <Card><p className="text-xs text-gray-500">Income</p><p className="text-lg font-bold text-leaf-700">{fmtINR(d.summary.income)}</p></Card>
-        <Card><p className="text-xs text-gray-500">Expenses</p><p className="text-lg font-bold text-red-700">{fmtINR(d.summary.expense)}</p></Card>
-        <Card><p className="text-xs text-gray-500">Gross margin</p><p className="text-lg font-bold">{fmtINR(d.summary.gross_margin)}</p></Card>
+        <Card><p className="text-xs text-gray-500">Income</p><p className="text-lg font-bold text-leaf-700">{money(d.summary.income)}</p></Card>
+        <Card><p className="text-xs text-gray-500">Expenses</p><p className="text-lg font-bold text-red-700">{money(d.summary.expense)}</p></Card>
+        <Card><p className="text-xs text-gray-500">Gross margin</p><p className="text-lg font-bold">{money(d.summary.gross_margin)}</p></Card>
       </div>
-      <p className="text-xs text-gray-500">{d.summary.basis}</p>
+      <p className="text-xs text-gray-500">{d.summary.basis}{d.other_currency_records > 0 && ` ${d.other_currency_records} record(s) saved in another currency are listed below but not added to these totals.`}</p>
       {farm.permissions.includes("finance.manage") && (
         <Card title="Add a record">
           <form className="grid gap-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); run(async () => {
             const body = { ...f, amount: Number(f.amount), crop_cycle_id: f.crop_cycle_id || null, description: f.description || null };
-            const out = await submitOrQueue("finance", { farmId: farm.id, body }, `${f.kind === "income" ? "Income" : "Expense"} of ${fmtINR(Number(f.amount))}, ${fmtDate(f.record_date)}`,
+            const out = await submitOrQueue("finance", { farmId: farm.id, body }, `${f.kind === "income" ? "Income" : "Expense"} of ${money(Number(f.amount))}, ${fmtDate(f.record_date)}`,
               (key) => api(`/farms/${farm.id}/finance`, { body, idempotencyKey: key }));
             setF({ ...f, amount: "", description: "" }); setQueued(out.queued);
             if (!out.queued) qc.invalidateQueries({ queryKey: ["finance", farm.id] });
           }); }}>
             <Select label="Type" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, category: d.categories[e.target.value][0] })} options={[{ value: "expense", label: "Expense" }, { value: "income", label: "Income" }]} />
             <Select label="Category" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} options={cats.map((c: string) => ({ value: c, label: label(c) }))} />
-            <Input label="Amount (₹)" type="number" min="0.01" step="0.01" required value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+            <Input label={`Amount (${d.currency === "INR" || !d.currency ? "₹" : d.currency})`} type="number" min="0.01" step="0.01" required value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
             <Input label="Date" type="date" value={f.record_date} onChange={(e) => setF({ ...f, record_date: e.target.value })} />
             <Select label="Crop" value={f.crop_cycle_id} onChange={(e) => setF({ ...f, crop_cycle_id: e.target.value })} placeholder="Not linked"
               options={farm.crop_cycles.map((c: any) => ({ value: c.id, label: `${c.crop_name} (${c.sowing_date ?? c.status})` }))} />
@@ -462,7 +463,7 @@ function MoneyTab({ farm }: { farm: any }) {
         {d.items.length === 0 ? <p className="text-sm text-gray-600">No records yet.</p> : (
           <ul className="divide-y text-sm">{d.items.map((r: any) => (
             <li key={r.id} className="flex justify-between py-2"><span>{fmtDate(r.record_date)} · {label(r.category)}{r.description ? ` — ${r.description}` : ""}</span>
-              <span className={r.kind === "income" ? "font-semibold text-leaf-700" : "font-semibold text-red-700"}>{r.kind === "income" ? "+" : "−"}{fmtINR(r.amount)}</span></li>
+              <span className={r.kind === "income" ? "font-semibold text-leaf-700" : "font-semibold text-red-700"}>{r.kind === "income" ? "+" : "−"}{money(r.amount, r.currency)}</span></li>
           ))}</ul>
         )}
       </Card>

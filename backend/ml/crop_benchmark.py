@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.ai import regional  # noqa: E402
 from app.modules import crop_recommendation as cr  # noqa: E402
+from app.reference import local_crops  # noqa: E402
 from ml.world_locations import WORLD  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -34,7 +35,7 @@ def country_of(name: str) -> str | None:
     return COUNTRY.get(tail) or COUNTRY.get(name)
 
 
-def rank(months, irrigation, india, mode, country=None):
+def rank(months, irrigation, india, mode, country=None, at=None):
     crops = cr.CROPS if mode == "after" else {k: v for k, v in cr.CROPS.items() if k not in NEW_CODES}
     saved = cr.CONSTRAINTS
     if mode == "before":
@@ -45,7 +46,8 @@ def rank(months, irrigation, india, mode, country=None):
         cr.CONSTRAINTS = saved
     if mode == "after" and not india:
         cstats = regional.country_stats(country)
-        scored = {code: cr.world_score(code, r["score"], cstats)[0] for code, r in res.items()}
+        local = local_crops.around(*at) if at else None
+        scored = {code: cr.world_score(code, r["score"], cstats, local=local)[0] for code, r in res.items()}
         ranked = sorted(((v, code) for code, v in scored.items() if v >= 12), reverse=True)
         out, per = [], {}
         for sc, code in ranked:  # same variety cap the app applies
@@ -67,7 +69,7 @@ def world(cache, mode, irrigation):
         c = cache["world"].get(w["name"])
         if not c:
             continue
-        top = [code for _, code in rank(c["months"], irrigation, w["name"].endswith("India"), mode, country_of(w["name"]))][:8]
+        top = [code for _, code in rank(c["months"], irrigation, w["name"].endswith("India"), mode, country_of(w["name"]), (w["lat"], w["lon"]))][:8]
         grown = [g for g in w["grown"] if g in avail]
         top5 = top[:5]
         n += 1

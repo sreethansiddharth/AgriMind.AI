@@ -39,6 +39,33 @@ _sync_lock = threading.Lock()
 _started = False
 
 
+# ---------- world benchmark prices ----------
+
+WORLD_FILE = BACKEND_DIR / "app" / "reference" / "world_prices.json"
+
+
+@lru_cache(maxsize=1)
+def _world_prices() -> dict:
+    return json.loads(WORLD_FILE.read_text(encoding="utf-8"))
+
+
+@router.get("/world")
+def world_prices(_: AuthContext = Depends(get_auth)):
+    """Monthly international benchmark prices (World Bank). They show which way world prices are moving, not what a local buyer pays."""
+    w = _world_prices()
+    items = []
+    for s in w["items"]:
+        v = s["usd_per_tonne"]
+        now = v[-1]
+        if now is None:
+            continue
+        year = v[-13] if len(v) > 12 else None
+        five = [x for x in v if x is not None]
+        items.append({**s, "latest": now, "change_1y_pct": round((now / year - 1) * 100, 1) if year else None, "low_5y": min(five), "high_5y": max(five)})
+    return {**{k: w[k] for k in ("source", "source_url", "updated", "months")}, "unit": "US dollars per tonne", "items": items,
+            "note": "International benchmark prices at major ports or auctions. Your local farm-gate price will differ: quality, transport, taxes and exchange rates all matter."}
+
+
 # ---------- sync ----------
 
 def _key(r) -> tuple:

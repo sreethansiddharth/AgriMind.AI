@@ -3,8 +3,9 @@ import { BellPlus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useKept } from "../lib/kept";
 import { SavedNote, WriteHint } from "../components/SavedNote";
-import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, useAction } from "../components/ui";
+import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Tabs, useAction } from "../components/ui";
 import { api } from "../lib/api";
+import WorldPrices from "../components/WorldPrices";
 import { useMe } from "../lib/auth";
 import { fmtDate, fmtINR } from "../lib/util";
 
@@ -46,7 +47,26 @@ function WeekSummary({ summary, items }: { summary: any; items: any[] }) {
   return <p className="text-sm">Across {summary.markets} market records: lowest <strong>{rupees(summary.lowest)}</strong>, middle <strong>{rupees(summary.median)}</strong>, highest <strong>{rupees(summary.highest)}</strong> per quintal.</p>;
 }
 
+/** India: daily market prices. Everywhere: monthly world benchmark prices. A farmer outside India starts on the world tab. */
 export default function Market() {
+  const { data: me } = useMe();
+  const home = (me?.profile.country ?? "IN") === "IN" ? "india" : "world";
+  const [tab, setTab] = useKept<"india" | "world" | "">("market.tab", "");
+  const shown = tab || home;
+  return (
+    <>
+      <Tabs tabs={[{ id: "india", label: "India (mandi)" }, { id: "world", label: "World" }]} value={shown} onChange={(id) => setTab(id as "india" | "world")} />
+      {shown === "world" ? (
+        <>
+          <PageHeader title="Market prices" subtitle="Monthly world benchmark prices for major crops and fertilisers." />
+          <WorldPrices />
+        </>
+      ) : <IndiaMarket />}
+    </>
+  );
+}
+
+function IndiaMarket() {
   const { data: me } = useMe();
   const qc = useQueryClient();
   const farms = useQuery({ queryKey: ["farms"], queryFn: () => api("/farms") });

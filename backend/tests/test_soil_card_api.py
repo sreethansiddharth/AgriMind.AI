@@ -13,6 +13,8 @@ from app.models import SoilTest
 from app.modules import environment
 from tests.conftest import create_farm, leaf_image, make_user
 
+pytestmark = pytest.mark.skip(reason="Reading a soil card from a photo is commented out for now (app/modules/environment.py, SoilTest.tsx)")
+
 URL = "/api/v1/soil-tests/read-card"
 REPLY = {"is_soil_card": True, "values": {"ph": {"value": 6.8, "unit": "", "word": "Neutral"}},
          "sample_date": "2026-06-01", "lab_name": "District Lab", "soil_type": "black"}

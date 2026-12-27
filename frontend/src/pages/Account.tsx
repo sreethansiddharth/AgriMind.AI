@@ -11,7 +11,7 @@ import { useI18n } from "../lib/i18n";
 import { forgetAll } from "../lib/kept";
 import { confirmLeaveWithPending } from "../lib/offline/pending";
 import { fmtDate, label } from "../lib/util";
-import { useCountryOptions } from "../lib/world";
+import { useCountryOptions, withCurrent } from "../lib/world";
 
 type Tab = "profile" | "security" | "notifications" | "privacy";
 
@@ -55,7 +55,7 @@ function Profile({ me }: { me: Me }) {
           <Select label="Language" translate="no" value={f.preferred_language} onChange={(e) => setF({ ...f, preferred_language: e.target.value })} options={languages.map((l) => ({ value: l.code, label: l.native }))} />
           <Select label="Country" value={f.country ?? ""} onChange={(e) => setF({ ...f, country: e.target.value, state: e.target.value === "IN" ? f.state : "" })} options={opts.countries} placeholder="—" />
           {opts.states
-            ? <Select label="State" value={f.state ?? ""} onChange={(e) => setF({ ...f, state: e.target.value })} options={opts.states} placeholder="—" />
+            ? <Select label="State" value={f.state ?? ""} onChange={(e) => setF({ ...f, state: e.target.value })} options={withCurrent(opts.states, f.state)} placeholder="—" />
             : <Input label="State / province / region" value={f.state ?? ""} onChange={(e) => setF({ ...f, state: e.target.value })} />}
           <Input label="District" value={f.district ?? ""} onChange={(e) => setF({ ...f, district: e.target.value })} />
           <Input label="Village / locality" value={f.locality ?? ""} onChange={(e) => setF({ ...f, locality: e.target.value })} />

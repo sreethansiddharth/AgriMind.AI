@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Box, ChevronDown, ChevronUp, PenLine } from "lucide-react";
+import { Box, ChevronDown, ChevronUp, Download, PenLine } from "lucide-react";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { api } from "../lib/api";
 
@@ -49,6 +49,13 @@ export default function FarmLandCard({ farm }: { farm: any }) {
     } finally { setSaving(false); }
   };
 
+  // For buyers or certifiers who ask exactly where a crop was grown.
+  const download = async () => {
+    const data = await api(`/farms/${farm.id}/plots.geojson`);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/geo+json" }));
+    const a = document.createElement("a"); a.href = url; a.download = `${farm.name.replace(/[^\p{L}\d]+/gu, "-") || "farm"}-plots.geojson`; a.click(); URL.revokeObjectURL(url);
+  };
+
   const summary = pieces.length
     ? `${(m2 / (PER[unit] ?? PER.acre)).toFixed(2)} ${unit}${unit === "acre" ? "s" : ""} marked${pieces.length > 1 ? ` in ${pieces.length} pieces` : ""}`
     : hasPin ? "Location pinned — land not marked yet" : "No location yet";
@@ -63,6 +70,9 @@ export default function FarmLandCard({ farm }: { farm: any }) {
         </div>
         {canEdit && (hasPin || pieces.length > 0) && (
           <Button variant="secondary" onClick={() => setEditing(true)} busy={saving}><PenLine className="h-4 w-4" />{pieces.length ? "Edit land" : "Mark land"}</Button>
+        )}
+        {canEdit && (hasPin || pieces.length > 0) && (
+          <Button variant="secondary" onClick={() => { void download().catch(() => undefined); }} title="A GeoJSON file of your plots and crops, for a buyer or certifier who asks where a crop was grown. It is not a certificate."><Download className="h-4 w-4" />Plot file</Button>
         )}
         <button type="button" onClick={toggle} aria-expanded={open} aria-label={open ? "Hide 3D view" : "Show 3D view"}
           className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-gray-600 ring-1 ring-gray-200 transition hover:bg-gray-50">

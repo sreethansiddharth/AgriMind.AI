@@ -571,7 +571,9 @@ def add_soil_test(body: SoilIn, ctx: AuthContext = Depends(get_auth), db: DbSess
 
 
 # A plain function, not async: the Gemini call blocks and must not hold up other requests.
-@router.post("/soil-tests/read-card")
+# Reading a soil card from a photo is commented out for now: its accuracy on real cards was never measured (README, "Soil card photo").
+# To bring it back, uncomment the route line here and <SoilCardReader> in frontend/src/pages/SoilTest.tsx, after testing it on real cards.
+# @router.post("/soil-tests/read-card")
 def read_soil_card(farm_id: uuid.UUID = Form(...), photo: UploadFile = File(...),
                    ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     """Read the values off a photographed soil health card. Nothing is stored; the farmer checks and saves them."""
