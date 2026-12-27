@@ -141,7 +141,25 @@ Irrigation advice needs per-crop water coefficients, available for the annual cr
 Not yet worldwide: the support-centre directory and organisation pages are still India-only, and weather alerts are labelled as forecasts, not official warnings, everywhere.
 The app is offered in about 148 languages through machine translation (see "Market prices, Buy inputs and languages"); the translations have not been reviewed by speakers.
 
+## Places, money and markets outside India
+
+* **Places:** every country's states and districts can be picked from a list, as in India (`app/reference/places.json.gz`, built by `ml/build_places.py` from GeoNames,
+  CC BY 4.0: 193 countries, 3,428 states, about 45,300 districts, or the largest towns where a country has no districts in that data). Choosing one finds its coordinates
+  without the network, and a map pin fills the names in. Names are GeoNames' own and can lag behind boundary changes. India keeps its own list.
+* **What grows near you:** outside India the advisor uses estimated harvested areas within about 40 km (`app/reference/local_crops.npz`, built by `ml/build_local_crops.py` from
+  CROPGRIDS v1.08, CC BY 4.0, around 2020). They are modelled from national and regional statistics: a guide to a region, not a survey of a village.
+* **Money** is recorded in the farm country's currency. Totals never add two currencies together; there is no exchange-rate conversion.
+* **World prices** (Market → World): monthly World Bank benchmark prices for 20 crops and 4 fertilisers in US dollars. A bundled file, refreshed by hand each month with
+  `python -m ml.build_world_prices <workbook>`. They show the direction of the world market, not a local price.
+* **Plot file** (farm page): plots and crops as GeoJSON for a buyer or certifier who asks where a crop was grown. It is not a certificate, and it checks nothing about
+  deforestation, ownership or legality.
+
 ## Crop Advisor accuracy (worldwide benchmark)
+
+**Latest (December 2026), with local crop areas:** a commonly grown crop is in the top 5 in **98%** of the 45 regions (was 91-96%), and **75-77%** of the commonly grown
+crops are found in the top 8 (was 69%), with no implausible crop in any top 5. The settings were checked over a range and barely matter (74-77%). Still 45 regions with
+"grown" lists from general knowledge, so indicative. The older history follows.
+
 
 Run `python -m ml.benchmark_data && python -m ml.crop_benchmark` (from `backend/`; uses cached NASA POWER climate). It scores the rule
 engine on 45 well-known farming regions (the crops listed for each come from general agronomic knowledge, not a dataset: a sanity benchmark,
@@ -199,6 +217,9 @@ Mn, Cu, B and the soil type. Results can be deleted. The Crop Advisor uses the f
   ranking is covered by unit tests but has **not** been benchmarked against real yields.
 
 ### Soil card photo
+
+**Commented out for now** (December 2026): its accuracy on real cards was never measured. The route in `backend/app/modules/environment.py` and the button in
+`frontend/src/pages/SoilTest.tsx` are commented out, and its API tests are skipped. Typing the values works as before. The rest of this section describes it for when it returns.
 
 **Use:** on the Soil Test page choose a field, press **Read from photo** and take or choose a picture of the whole soil health card. Before the first use in a
 session the page says the photo goes to Google. The boxes below then fill in; every filled box is marked **From photo, check**. Check each against the card,
@@ -548,14 +569,14 @@ A checklist for the person deploying. Nothing here is done by the repository; th
 
 - **Plant Doctor: a trained leaf model plus a general-purpose AI reader.** A DINOv2-based classifier trained on PlantVillage,
   PlantDoc and PlantSeg runs on every check for the crops it covers (rice, wheat, maize, tomato, potato, soybean, banana).
-  Measured on held-out photos: **96.5%** on lab photos but **74%** (PlantSeg) and **58%** (PlantDoc) on field photos, rising to
-  84% / 70% when the farmer's crop is known; when it says it is confident (p ≥ 0.79) it was right 97% / 92% of the time. Below
-  that, its guess is not shown as a result. With an Anthropic API key, Claude also reads the photo and adds *possible* causes
+  Version 3 (fine-tuned, December 2026) on held-out field photos: **81.2%** (PlantSeg) and **74.2%** (PlantDoc), up from 74% and 58%; with the
+  farmer's crop known, **90.6%** and **81.4%**. Lab photos: 97.3%. Confident answers (p ≥ 0.67) were right
+  94% / 91% of the time. Below that, its guess is not shown as a result. With an Anthropic API key, Claude also reads the photo and adds *possible* causes
   (never percentages, never pesticides or doses); if the two disagree the case goes to an expert. Not yet validated on Indian
   farm photos and not valid for severity. Full report and weak spots: `backend/ml/plant/REPORT.md`; model card with licences
   in Admin → AI. **PlantSeg is CC BY-NC — get permission or retrain without it before commercial use.**
-  Retrain: `python -m ml.plant.prepare && python -m ml.plant.features --backbone dinov2_vits14 && python -m ml.plant.train && python -m ml.plant.export`
-  (CPU-only, about 2 h; raw downloads go to the git-ignored `backend/ml/plant/data/`).
+  Retrain: `python -m ml.plant.finetune` then `python -m ml.plant.finetune_export` (see the top of each file for the options)
+  (CPU-only, about 80 min on a 2-core server with AMX, much longer on an ordinary laptop; raw downloads go to the git-ignored `backend/ml/plant/data/`).
 - **Support-centre directory is only a starter list** — 16 public institutions are seeded, all shown as *not yet verified*, and the PRD
   forbids fabricated contacts. Admins must verify them and add more records from official sources (see "Help & Experts directory").
 - **Not yet built (later stages):** yield prediction, livestock, inventory, assistant

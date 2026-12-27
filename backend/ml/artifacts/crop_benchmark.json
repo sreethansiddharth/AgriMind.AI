@@ -1,0 +1,827 @@
+{
+ "before": {
+  "world_rainfed": {
+   "locations": 45,
+   "hit_at_5": 0.556,
+   "mean_recall_at_8": 0.371,
+   "implausible_per_location_in_top5": 0.04
+  },
+  "world_irrigated": {
+   "locations": 45,
+   "hit_at_5": 0.556,
+   "mean_recall_at_8": 0.34,
+   "implausible_per_location_in_top5": 0.04
+  },
+  "india_rules_only": {
+   "districts": 517,
+   "top3_actual_found_in_top5": 0.156,
+   "always_suggest_india_commons_baseline": 0.664
+  }
+ },
+ "after": {
+  "world_rainfed": {
+   "locations": 45,
+   "hit_at_5": 0.978,
+   "mean_recall_at_8": 0.753,
+   "implausible_per_location_in_top5": 0.0
+  },
+  "world_irrigated": {
+   "locations": 45,
+   "hit_at_5": 0.978,
+   "mean_recall_at_8": 0.77,
+   "implausible_per_location_in_top5": 0.0
+  },
+  "india_rules_only": {
+   "districts": 517,
+   "top3_actual_found_in_top5": 0.527,
+   "always_suggest_india_commons_baseline": 0.664
+  }
+ },
+ "world_detail_after_irrigated": [
+  {
+   "place": "Iowa, USA",
+   "top5": [
+    "maize",
+    "soybean",
+    "wheat",
+    "sugar_beet",
+    "onion"
+   ],
+   "grown": [
+    "maize",
+    "soybean"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Kansas, USA",
+   "top5": [
+    "wheat",
+    "soybean",
+    "maize",
+    "jowar",
+    "apple"
+   ],
+   "grown": [
+    "wheat",
+    "sorghum",
+    "maize",
+    "soybean"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "California Central Valley, USA",
+   "top5": [
+    "grape",
+    "almond",
+    "wheat",
+    "maize",
+    "tomato"
+   ],
+   "grown": [
+    "grape",
+    "tomato",
+    "citrus",
+    "almond",
+    "rice",
+    "cotton"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Washington (Yakima), USA",
+   "top5": [
+    "apple",
+    "wheat",
+    "maize",
+    "cherry",
+    "barley"
+   ],
+   "grown": [
+    "apple",
+    "grape",
+    "cherry",
+    "pear"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Saskatchewan, Canada",
+   "top5": [
+    "wheat",
+    "rapeseed",
+    "barley",
+    "potato",
+    "carrot"
+   ],
+   "grown": [
+    "wheat",
+    "rapeseed",
+    "barley",
+    "oats",
+    "peas"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Netherlands (Flevoland)",
+   "top5": [
+    "wheat",
+    "potato",
+    "sugar_beet",
+    "onion",
+    "barley"
+   ],
+   "grown": [
+    "potato",
+    "sugar_beet",
+    "wheat",
+    "barley"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Beauce, France",
+   "top5": [
+    "wheat",
+    "barley",
+    "rapeseed",
+    "sugar_beet",
+    "potato"
+   ],
+   "grown": [
+    "wheat",
+    "barley",
+    "rapeseed",
+    "sugar_beet"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Bordeaux, France",
+   "top5": [
+    "grape",
+    "maize",
+    "wheat",
+    "barley",
+    "sugar_beet"
+   ],
+   "grown": [
+    "grape",
+    "maize"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Poland (Mazovia)",
+   "top5": [
+    "wheat",
+    "maize",
+    "oats",
+    "potato",
+    "apple"
+   ],
+   "grown": [
+    "rye",
+    "potato",
+    "oats",
+    "rapeseed",
+    "wheat",
+    "apple"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Ukraine (Poltava)",
+   "top5": [
+    "wheat",
+    "sunflower",
+    "barley",
+    "maize",
+    "potato"
+   ],
+   "grown": [
+    "wheat",
+    "sunflower",
+    "maize",
+    "sugar_beet",
+    "rapeseed"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Krasnodar, Russia",
+   "top5": [
+    "wheat",
+    "sunflower",
+    "barley",
+    "sugar_beet",
+    "apple"
+   ],
+   "grown": [
+    "wheat",
+    "sunflower",
+    "sugar_beet",
+    "maize",
+    "rice"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Andalusia, Spain",
+   "top5": [
+    "olive",
+    "wheat",
+    "barley",
+    "oats",
+    "grape"
+   ],
+   "grown": [
+    "olive",
+    "wheat",
+    "sunflower",
+    "citrus",
+    "cotton"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "La Rioja, Spain",
+   "top5": [
+    "barley",
+    "wheat",
+    "grape",
+    "olive",
+    "almond"
+   ],
+   "grown": [
+    "grape",
+    "barley",
+    "wheat"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Puglia, Italy",
+   "top5": [
+    "wheat",
+    "olive",
+    "grape",
+    "barley",
+    "oats"
+   ],
+   "grown": [
+    "olive",
+    "wheat",
+    "grape",
+    "tomato"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Mendoza, Argentina",
+   "top5": [
+    "grape",
+    "garlic",
+    "onion",
+    "tomato",
+    "maize"
+   ],
+   "grown": [
+    "grape",
+    "olive",
+    "peach",
+    "garlic"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Pampas (Buenos Aires prov.), Argentina",
+   "top5": [
+    "soybean",
+    "maize",
+    "wheat",
+    "olive",
+    "citrus"
+   ],
+   "grown": [
+    "soybean",
+    "maize",
+    "wheat",
+    "sunflower"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Mato Grosso, Brazil",
+   "top5": [
+    "soybean",
+    "maize",
+    "rice",
+    "cotton",
+    "sugarcane"
+   ],
+   "grown": [
+    "soybean",
+    "maize",
+    "cotton",
+    "sugarcane"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Sao Paulo interior, Brazil",
+   "top5": [
+    "sugarcane",
+    "soybean",
+    "maize",
+    "citrus",
+    "groundnut"
+   ],
+   "grown": [
+    "sugarcane",
+    "citrus",
+    "coffee",
+    "maize",
+    "soybean"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Minas Gerais (south), Brazil",
+   "top5": [
+    "soybean",
+    "maize",
+    "coffee",
+    "beans",
+    "citrus"
+   ],
+   "grown": [
+    "coffee",
+    "maize",
+    "sugarcane",
+    "potato"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Colombia (Eje Cafetero)",
+   "top5": [
+    "coffee",
+    "banana",
+    "peas",
+    "potato",
+    "avocado"
+   ],
+   "grown": [
+    "coffee",
+    "banana",
+    "sugarcane",
+    "cassava"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Michoacan, Mexico",
+   "top5": [
+    "maize",
+    "avocado",
+    "citrus",
+    "beans",
+    "barley"
+   ],
+   "grown": [
+    "avocado",
+    "maize",
+    "strawberry",
+    "sorghum"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Ashanti, Ghana",
+   "top5": [
+    "maize",
+    "cassava",
+    "cocoa",
+    "banana",
+    "oil_palm"
+   ],
+   "grown": [
+    "cocoa",
+    "cassava",
+    "maize",
+    "yam",
+    "banana"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Kano, Nigeria",
+   "top5": [
+    "jowar",
+    "groundnut",
+    "cowpea",
+    "cassava",
+    "cotton"
+   ],
+   "grown": [
+    "sorghum",
+    "bajra",
+    "groundnut",
+    "cowpea",
+    "maize"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Kenya highlands (Kericho)",
+   "top5": [
+    "maize",
+    "tea",
+    "beans",
+    "potato",
+    "coffee"
+   ],
+   "grown": [
+    "tea",
+    "maize",
+    "potato",
+    "coffee"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Ethiopia highlands (Gojjam)",
+   "top5": [
+    "wheat",
+    "maize",
+    "barley",
+    "potato",
+    "coffee"
+   ],
+   "grown": [
+    "teff",
+    "barley",
+    "wheat",
+    "maize",
+    "coffee"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Zambia (Central)",
+   "top5": [
+    "maize",
+    "soybean",
+    "groundnut",
+    "sweet_potato",
+    "cassava"
+   ],
+   "grown": [
+    "maize",
+    "soybean",
+    "sunflower",
+    "cotton"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "South Africa (Free State)",
+   "top5": [
+    "maize",
+    "wheat",
+    "soybean",
+    "grape",
+    "onion"
+   ],
+   "grown": [
+    "maize",
+    "wheat",
+    "sunflower",
+    "soybean",
+    "sorghum"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Egypt (Nile Delta)",
+   "top5": [
+    "maize",
+    "rice",
+    "wheat",
+    "citrus",
+    "sugar_beet"
+   ],
+   "grown": [
+    "wheat",
+    "rice",
+    "maize",
+    "cotton",
+    "citrus",
+    "sugar_beet"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Saudi Arabia (Qassim)",
+   "top5": [
+    "date_palm",
+    "wheat",
+    "barley",
+    "watermelon",
+    "potato"
+   ],
+   "grown": [
+    "date_palm",
+    "wheat",
+    "watermelon"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Turkey (Aegean, Izmir)",
+   "top5": [
+    "wheat",
+    "olive",
+    "barley",
+    "maize",
+    "grape"
+   ],
+   "grown": [
+    "olive",
+    "cotton",
+    "grape",
+    "citrus",
+    "wheat",
+    "fig"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Uzbekistan (Fergana)",
+   "top5": [
+    "wheat",
+    "cotton",
+    "barley",
+    "maize",
+    "potato"
+   ],
+   "grown": [
+    "cotton",
+    "wheat",
+    "apricot",
+    "grape"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Punjab, Pakistan",
+   "top5": [
+    "wheat",
+    "rice",
+    "cotton",
+    "maize",
+    "sugarcane"
+   ],
+   "grown": [
+    "wheat",
+    "rice",
+    "cotton",
+    "sugarcane",
+    "maize"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Henan, China",
+   "top5": [
+    "maize",
+    "wheat",
+    "rice",
+    "plum",
+    "apple"
+   ],
+   "grown": [
+    "wheat",
+    "maize",
+    "soybean",
+    "cotton"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Heilongjiang, China",
+   "top5": [
+    "rice",
+    "soybean",
+    "maize",
+    "potato",
+    "cabbage"
+   ],
+   "grown": [
+    "soybean",
+    "maize",
+    "rice",
+    "wheat"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Yunnan (Pu'er), China",
+   "top5": [
+    "rice",
+    "tea",
+    "coffee",
+    "maize",
+    "soybean"
+   ],
+   "grown": [
+    "tea",
+    "coffee",
+    "rice",
+    "banana",
+    "sugarcane"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Mekong Delta, Vietnam",
+   "top5": [
+    "rice",
+    "sugarcane",
+    "coconut",
+    "maize",
+    "mango"
+   ],
+   "grown": [
+    "rice",
+    "coconut",
+    "banana",
+    "mango",
+    "sugarcane"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Central Thailand (Suphan Buri)",
+   "top5": [
+    "rice",
+    "sugarcane",
+    "cassava",
+    "maize",
+    "mango"
+   ],
+   "grown": [
+    "rice",
+    "sugarcane",
+    "cassava",
+    "maize"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Riau, Indonesia",
+   "top5": [
+    "oil_palm",
+    "rice",
+    "maize",
+    "coconut",
+    "cassava"
+   ],
+   "grown": [
+    "oil_palm",
+    "coconut",
+    "rice",
+    "cassava"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Mindanao, Philippines",
+   "top5": [
+    "maize",
+    "rice",
+    "coconut",
+    "banana",
+    "sugarcane"
+   ],
+   "grown": [
+    "coconut",
+    "banana",
+    "rice",
+    "pineapple",
+    "maize"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Victoria (Wimmera), Australia",
+   "top5": [
+    "wheat",
+    "barley",
+    "rapeseed",
+    "grape",
+    "olive"
+   ],
+   "grown": [
+    "wheat",
+    "barley",
+    "rapeseed",
+    "oats",
+    "peas"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Queensland (Bundaberg), Australia",
+   "top5": [
+    "wheat",
+    "sugarcane",
+    "cotton",
+    "maize",
+    "jowar"
+   ],
+   "grown": [
+    "sugarcane",
+    "tomato",
+    "avocado",
+    "mango",
+    "banana"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Canterbury, New Zealand",
+   "top5": [
+    "barley",
+    "wheat",
+    "peas",
+    "apple",
+    "kiwi"
+   ],
+   "grown": [
+    "wheat",
+    "barley",
+    "peas",
+    "potato",
+    "apple"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Peru (Cusco highlands)",
+   "top5": [
+    "potato",
+    "barley",
+    "wheat",
+    "quinoa",
+    "lettuce"
+   ],
+   "grown": [
+    "potato",
+    "quinoa",
+    "maize",
+    "barley"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Maharashtra (Nashik), India",
+   "top5": [
+    "rice",
+    "beans",
+    "cassava",
+    "barley",
+    "cowpea"
+   ],
+   "grown": [
+    "grape",
+    "onion",
+    "pomegranate",
+    "tomato",
+    "sugarcane"
+   ],
+   "implausible_in_top5": []
+  },
+  {
+   "place": "Kerala (Thrissur), India",
+   "top5": [
+    "maize",
+    "rice",
+    "oil_palm",
+    "cassava",
+    "bajra"
+   ],
+   "grown": [
+    "coconut",
+    "banana",
+    "rice",
+    "pineapple",
+    "mango"
+   ],
+   "implausible_in_top5": []
+  }
+ ]
+}

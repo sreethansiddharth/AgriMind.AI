@@ -15,7 +15,7 @@ import { api, ApiError } from "../lib/api";
 import { useMe } from "../lib/auth";
 import { localToday } from "../lib/calendar";
 import { useOnline } from "../lib/offline/status";
-import { fmtDate, fmtINR, label } from "../lib/util";
+import { fmtDate, fmtMoney, label } from "../lib/util";
 
 function weatherIcon(code: number | null | undefined, cls: string) {
   if (code == null) return <CloudSun className={cls} />;
@@ -374,11 +374,11 @@ export default function Dashboard() {
               {d.finance && (
                 <Card title={`Money this month (${d.finance.month})`}>
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-xl bg-leaf-50 p-3"><p className="text-xs text-gray-500">Income</p><p className="font-bold text-leaf-700">{fmtINR(d.finance.income)}</p></div>
-                    <div className="rounded-xl bg-red-50 p-3"><p className="text-xs text-gray-500">Expenses</p><p className="font-bold text-red-700">{fmtINR(d.finance.expense)}</p></div>
-                    <div className="rounded-xl bg-gray-50 p-3"><p className="text-xs text-gray-500">Net</p><p className="font-bold">{fmtINR(d.finance.net)}</p></div>
+                    <div className="rounded-xl bg-leaf-50 p-3"><p className="text-xs text-gray-500">Income</p><p className="font-bold text-leaf-700">{fmtMoney(d.finance.income, d.finance.currency)}</p></div>
+                    <div className="rounded-xl bg-red-50 p-3"><p className="text-xs text-gray-500">Expenses</p><p className="font-bold text-red-700">{fmtMoney(d.finance.expense, d.finance.currency)}</p></div>
+                    <div className="rounded-xl bg-gray-50 p-3"><p className="text-xs text-gray-500">Net</p><p className="font-bold">{fmtMoney(d.finance.net, d.finance.currency)}</p></div>
                   </div>
-                  <p className="mt-2 text-xs text-gray-500">From records you entered.</p>
+                  <p className="mt-2 text-xs text-gray-500">From records you entered.{d.finance.other_currencies?.length > 0 && ` Records in ${d.finance.other_currencies.join(", ")} are not included.`}</p>
                 </Card>
               )}
             </div>

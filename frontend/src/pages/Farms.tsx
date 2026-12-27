@@ -9,7 +9,7 @@ import { useMe } from "../lib/auth";
 import { forget, useKept } from "../lib/kept";
 import { label } from "../lib/util";
 import FarmMap from "../components/FarmMap";
-import { useCountryOptions } from "../lib/world";
+import { useCountryOptions, withCurrent } from "../lib/world";
 import { Locator, useDistricts, useLocator, usePlaceFinder, validCoords } from "../lib/geo";
 
 export const UNITS = ["acre", "hectare", "bigha", "guntha"].map((v) => ({ value: v, label: label(v) }));
@@ -83,7 +83,7 @@ export function FarmForm({ initial, onSaved, submitLabel = "Save farm" }: { init
   const [coordsFrom, setCoordsFrom] = initial ? editingFrom : draftFrom;
   const [placeTouched, setPlaceTouched] = useState(false);
   const [coordsNote, setCoordsNote] = useState<string | null>(null);
-  const districts = useDistricts(opts.isIndia ? f.state : null);
+  const districts = useDistricts(f.country, f.state);
   const locator = useLocator((info) => {
     setCoordsFrom("user"); setCoordsNote(null);
     if (info.country) setCountry(info.country);
@@ -97,7 +97,7 @@ export function FarmForm({ initial, onSaved, submitLabel = "Save farm" }: { init
   // Changing country changes which soils / irrigation methods are offered: drop choices that no longer apply and use the local area unit.
   const setCountry = (code: string) => setF((s) => {
     const o = code === s.country ? opts : null;
-    return { ...s, country: code, state: code.toUpperCase() === "IN" ? s.state : (s.country.toUpperCase() === "IN" ? "" : s.state),
+    return { ...s, country: code, state: o ? s.state : "", district: o ? s.district : "",
       irrigation_type: o ? s.irrigation_type : "", soil_type: o ? s.soil_type : "", area_unit: initial ? s.area_unit : (["IN", "PK", "BD", "NP", "US", "LR", "MM"].includes(code) ? "acre" : "hectare") };
   });
   const submit = () => run(async () => {
@@ -118,12 +118,12 @@ export function FarmForm({ initial, onSaved, submitLabel = "Save farm" }: { init
         hint={opts.zoneName ? `Soil and irrigation choices below are typical for: ${opts.zoneName}.` : undefined} />
       <div className="grid gap-3 sm:grid-cols-2">
         {opts.states
-          ? <Select label="State" value={f.state} onChange={(e) => { setPlaceTouched(true); set("state", e.target.value); }} options={opts.states} placeholder="Choose" />
+          ? <Select label={opts.isIndia ? "State" : "State / province / region"} value={f.state} onChange={(e) => { setPlaceTouched(true); setF((s) => ({ ...s, state: e.target.value, district: "" })); }} options={withCurrent(opts.states, f.state)} placeholder="Choose" />
           : <Input label="State / province / region" value={f.state} onChange={(e) => { setPlaceTouched(true); set("state", e.target.value); }} />}
-        <Input label={opts.isIndia ? "District" : "District / county / municipality"} value={f.district} list={opts.isIndia ? "farm-district-options" : undefined}
+        <Input label={opts.isIndia ? "District" : "District / county / municipality"} value={f.district} list="farm-district-options"
           onChange={(e) => { setPlaceTouched(true); set("district", e.target.value); }}
-          hint={opts.isIndia ? "Pick from the list, or type it. Crop advice uses what farmers in your district grow." : undefined} />
-        {opts.isIndia && <datalist id="farm-district-options">{(districts.data?.districts ?? []).map((d) => <option key={d} value={d} />)}</datalist>}
+          hint={opts.isIndia ? "Pick from the list, or type it. Crop advice uses what farmers in your district grow." : districts.data?.districts.length ? "Pick from the list, or type it." : undefined} />
+        {<datalist id="farm-district-options">{(districts.data?.districts ?? []).map((d) => <option key={d} value={d} />)}</datalist>}
       </div>
       {(finder.busy || coordsNote || finder.note) && (
         <p className="-mt-2 text-xs text-gray-600">

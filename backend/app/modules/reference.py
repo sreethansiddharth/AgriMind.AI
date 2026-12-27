@@ -6,7 +6,7 @@ from app.core.deps import AuthContext, get_auth
 from app.core.errors import AppError
 from app.core.ratelimit import limiter
 from app.providers import geocode
-from app.reference import world
+from app.reference import places, world
 
 router = APIRouter(tags=["reference"])
 
@@ -79,8 +79,19 @@ def geocode_place(country: str | None = Query(default=None, min_length=2, max_le
     return {"found": bool(hit), **(hit or {})}
 
 
+@router.get("/reference/states")
+def states(response: Response, country: str = Query(min_length=2, max_length=2)):
+    """States / provinces of a country, for the picker."""
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return {"country": country.upper(), "states": geocode.INDIAN_STATES if country.upper() == "IN" else places.states(country)}
+
+
 @router.get("/reference/districts")
-def districts(state: str = Query(max_length=80)):
-    """District names known for an Indian state (from the district crop statistics and IMD rainfall records), for the district picker."""
+def districts(state: str = Query(max_length=80), country: str = Query(default="IN", min_length=2, max_length=2)):
+    """District names for a state. India: from the district crop statistics and IMD rainfall records. Elsewhere: GeoNames districts, or the
+    largest towns where a country has no districts in that data (`kind` says which)."""
+    if country.upper() != "IN":
+        names, kind = places.districts(country, state)
+        return {"state": places.state_name(country, state) or state, "districts": names, "kind": kind}
     response_state = geocode.canonical_state(state) or state
-    return {"state": response_state, "districts": regional.districts_of_state(response_state)}
+    return {"state": response_state, "districts": regional.districts_of_state(response_state), "kind": "district"}

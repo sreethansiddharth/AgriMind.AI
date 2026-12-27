@@ -151,6 +151,160 @@ COUNTRY_BY_CODE = {c["code"]: c for c in COUNTRIES}
 ACRE_COUNTRIES = {"IN", "PK", "BD", "NP", "US", "LR", "MM"}  # default area unit; everyone else defaults to hectares
 
 
+# ISO 4217 currency -> countries that use it (GeoNames country table, with recent changes such as Croatia and Bulgaria joining the euro).
+_CURRENCY = """
+AED AE
+AFN AF
+ALL AL
+AMD AM
+AOA AO
+ARS AR
+AUD AU KI NR TV
+AZN AZ
+BAM BA
+BBD BB
+BDT BD
+BHD BH
+BIF BI
+BND BN
+BOB BO
+BRL BR
+BSD BS
+BTN BT
+BWP BW
+BYN BY
+BZD BZ
+CAD CA
+CDF CD
+CHF LI CH
+CLP CL
+CNY CN
+COP CO
+CRC CR
+CUP CU
+CVE CV
+CZK CZ
+DJF DJ
+DKK DK
+DOP DO
+DZD DZ
+EGP EG
+ERN ER
+ETB ET
+EUR AD AT BE BG HR CY EE FI FR DE GR IE IT LV LT LU MT MC ME NL PT SM SK SI ES VA
+FJD FJ
+GBP GB
+GEL GE
+GHS GH
+GMD GM
+GNF GN
+GTQ GT
+GYD GY
+HNL HN
+HTG HT
+HUF HU
+IDR ID
+ILS IL PS
+INR IN
+IQD IQ
+IRR IR
+ISK IS
+JMD JM
+JOD JO
+JPY JP
+KES KE
+KGS KG
+KHR KH
+KMF KM
+KPW KP
+KRW KR
+KWD KW
+KZT KZ
+LAK LA
+LBP LB
+LKR LK
+LRD LR
+LSL LS
+LYD LY
+MAD MA
+MDL MD
+MGA MG
+MKD MK
+MMK MM
+MNT MN
+MRU MR
+MUR MU
+MVR MV
+MWK MW
+MXN MX
+MYR MY
+MZN MZ
+NAD NA
+NGN NG
+NIO NI
+NOK NO
+NPR NP
+NZD NZ
+OMR OM
+PAB PA
+PEN PE
+PGK PG
+PHP PH
+PKR PK
+PLN PL
+PYG PY
+QAR QA
+RON RO
+RSD RS
+RUB RU
+RWF RW
+SAR SA
+SBD SB
+SCR SC
+SDG SD
+SEK SE
+SGD SG
+SLE SL
+SOS SO
+SRD SR
+SSP SS
+STN ST
+SYP SY
+SZL SZ
+THB TH
+TJS TJ
+TMT TM
+TND TN
+TOP TO
+TRY TR
+TTD TT
+TWD TW
+TZS TZ
+UAH UA
+UGX UG
+USD EC SV MH FM PW TL US
+UYU UY
+UZS UZ
+VES VE
+VND VN
+VUV VU
+WST WS
+XAF CM CF TD CG GQ GA
+XCD AG DM GD KN LC VC
+XOF BJ BF CI GW ML NE SN TG
+YER YE
+ZAR ZA
+ZMW ZM
+ZWG ZW
+"""
+CURRENCY_BY_COUNTRY = {c: line.split()[0] for line in _CURRENCY.strip().splitlines() for c in line.split()[1:]}
+
+
+def currency_of(country: str | None) -> str:
+    """The currency for a farm's money records. Farms with no country are from before countries existed, when the app was India-only."""
+    return CURRENCY_BY_COUNTRY.get((country or "IN").upper(), "USD")
+
+
 def zone_of(country: str | None) -> str | None:
     c = COUNTRY_BY_CODE.get((country or "").upper())
     return c["zone"] if c else None
@@ -168,7 +322,7 @@ def options_for(country: str | None) -> dict:
 
 def world_payload() -> dict:
     return {
-        "countries": COUNTRIES,
+        "countries": [{**c, "currency": currency_of(c["code"])} for c in COUNTRIES],
         "zones": {z: {"name": v["name"], "soils": [*v["soils"], "unknown"], "irrigation": [*v["irrigation"], "other"]} for z, v in ZONES.items()},
         "soils": {k: {"label": v[0], "description": v[1]} for k, v in SOILS.items()},
         "irrigation": {k: {"label": v[0], "description": v[1]} for k, v in IRRIGATION.items()},

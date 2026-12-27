@@ -9,7 +9,7 @@ import { useMe, useSignOutPending } from "../lib/auth";
 import LanguageSelect from "../components/LanguageSelect";
 import { useI18n } from "../lib/i18n";
 import { fmtDate } from "../lib/util";
-import { useCountryOptions } from "../lib/world";
+import { useCountryOptions, withCurrent } from "../lib/world";
 
 function useProviders() {
   return useQuery({ queryKey: ["providers"], queryFn: () => api<{ google: boolean; phone_otp: boolean; dev_outbox: boolean }>("/auth/providers") });
@@ -151,7 +151,7 @@ export function Register() {
         <Select label="Country" value={form.country} onChange={(e) => { set("country", e.target.value); if (e.target.value !== "IN") set("state", ""); }} options={opts.countries} placeholder="Choose your country" />
         <div className="grid grid-cols-2 gap-3">
           {opts.states
-            ? <Select label="State" value={form.state} onChange={(e) => set("state", e.target.value)} options={opts.states} placeholder="Choose" />
+            ? <Select label="State" value={form.state} onChange={(e) => set("state", e.target.value)} options={withCurrent(opts.states, form.state)} placeholder="Choose" />
             : <Input label="State / province / region" value={form.state} onChange={(e) => set("state", e.target.value)} />}
           <Input label="District" value={form.district} onChange={(e) => set("district", e.target.value)} />
         </div>

@@ -1,0 +1,28 @@
+{
+  "crop_recommendation": {
+    "page": "https://www.kaggle.com/datasets/atharvaingle/crop-recommendation-dataset",
+    "file": "Crop_recommendation.csv",
+    "licence": "Apache 2.0 (as listed on Kaggle)",
+    "notes": "2,200 rows, 22 crops x 100 rows. Balanced and partly augmented; N/P/K units and rainfall period undocumented.",
+    "download_url": "https://www.kaggle.com/api/v1/datasets/download/atharvaingle/crop-recommendation-dataset",
+    "sha256": "54a5a6e5408668e668667efc50de2fc867c1b875e0431b4f54dd331b0a109a4e",
+    "retrieved_at": "2026-11-03T16:59:42.869427+00:00"
+  },
+  "crop_production": {
+    "page": "https://www.kaggle.com/datasets/abhinand05/crop-production-in-india",
+    "file": "crop_production.csv",
+    "licence": "Original: Government Open Data License - India (data.gov.in, attribution required). This copy is a mirror via data.world; re-download from data.gov.in before commercial launch.",
+    "notes": "District x season x crop x year area (ha) and production, 1997-2015.",
+    "download_url": "https://www.kaggle.com/api/v1/datasets/download/abhinand05/crop-production-in-india",
+    "sha256": "5b2637058ca4aff2ef7c0e0f2f391bca712300d082693b585f489871fd91d520",
+    "retrieved_at": "2026-11-03T16:59:42.893418+00:00"
+  },
+  "derived": {
+    "districts_with_statistics": 646,
+    "districts_geocoded": 517,
+    "training_rows": 517,
+    "geocoding": "Open-Meteo geocoding API (GeoNames, CC BY 4.0); match required within the same state",
+    "climate": "NASA POWER climatology API (monthly long-term means, community=AG); public domain / free use",
+    "built_at": "2026-11-03T17:08:47.853834+00:00"
+  }
+}

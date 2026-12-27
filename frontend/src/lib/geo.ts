@@ -89,12 +89,12 @@ export function usePlaceFinder(opts: { enabled: boolean; country?: string; state
   return { busy, note };
 }
 
-/** District names known for an Indian state (for the district picker). */
-export function useDistricts(state?: string | null) {
-  return useQuery<{ state: string; districts: string[] }>({
-    queryKey: ["districts", state],
-    queryFn: () => api("/reference/districts", { query: { state: state ?? "" } }),
-    enabled: !!state,
+/** District names of a state in any country (for the district picker). `kind` is "town" where the country has no districts in our data. */
+export function useDistricts(country?: string | null, state?: string | null) {
+  return useQuery<{ state: string; districts: string[]; kind: "district" | "town" }>({
+    queryKey: ["districts", country, state],
+    queryFn: () => api("/reference/districts", { query: { country: country ?? "IN", state: state ?? "" } }),
+    enabled: !!country && !!state,
     staleTime: Infinity,
   });
 }

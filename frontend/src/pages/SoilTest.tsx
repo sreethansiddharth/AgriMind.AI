@@ -3,7 +3,7 @@ import { FlaskConical, Sparkles, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useKept } from "../lib/kept";
 import { Link } from "react-router-dom";
-import SoilCardReader, { type CardResult } from "../components/SoilCardReader";
+// import SoilCardReader, { type CardResult } from "../components/SoilCardReader";  // photo reader commented out, see below
 import { QueuedNote, SavedNote } from "../components/SavedNote";
 import { Badge, Button, Card, Empty, ErrorNotice, Input, Notice, PageHeader, Select, Spinner, Textarea, useAction } from "../components/ui";
 import { api } from "../lib/api";
@@ -72,12 +72,13 @@ export default function SoilTest() {
   const fRef = useRef(f); fRef.current = f;
   const marksRef = useRef(marks); marksRef.current = marks;
   const touched = useRef<Set<string>>(new Set());
-  const [epoch, setEpoch] = useState(0);  // moves on when a running read must be thrown away (Save, another field)
+  const [, setEpoch] = useState(0);  // [epoch, setEpoch] when the photo reader is back  // moves on when a running read must be thrown away (Save, another field)
   const setBox = (k: string, v: string) => {
     touched.current.add(k);
     setF({ ...fRef.current, [k]: v });
     if (marksRef.current[k]) { const { [k]: _gone, ...rest } = marksRef.current; setMarks(rest); }
   };
+  /* Used only by the photo reader, which is commented out below.
   const fromCard = (r: CardResult): { filled: number; typing: number } => {
     const cur = fRef.current, cm = marksRef.current, skip = touched.current;
     const next: Record<string, string> = { ...cur };
@@ -113,6 +114,7 @@ export default function SoilTest() {
     const marked = ALL_KEYS.filter((k) => nm[k]);
     return { filled: marked.filter((k) => !nm[k].dropped).length, typing: marked.filter((k) => nm[k].dropped && !nm[k].kept).length };
   };
+  */
   // Another farm: what came from the photo goes with its marks, so no unmarked photo value stays. Typed values stay.
   const dropPhotoValues = () => {
     const cm = marksRef.current;
@@ -169,7 +171,8 @@ export default function SoilTest() {
           {farm.data && canEdit && (
             <Card title={`Add a soil test result${field ? ` for ${field.name}` : ""}`} actions={<Badge tone="blue">{filled} value{filled === 1 ? "" : "s"} entered</Badge>}>
               <form onSubmit={submit} className="space-y-5">
-                {farmRow && <SoilCardReader farmId={farmRow.id} resetKey={epoch} onStart={() => { touched.current = new Set(); }} onRead={fromCard} />}
+                {/* Reading a soil card from a photo is commented out for now: its accuracy on real cards was never measured (see README).
+                    {farmRow && <SoilCardReader farmId={farmRow.id} resetKey={epoch} onStart={() => { touched.current = new Set(); }} onRead={fromCard} />} */}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Input label="Date the sample was taken" type="date" max={today()} value={f.sample_date} onChange={(e) => setBox("sample_date", e.target.value)} required hint={marks.sample_date ? <MarkNote m={marks.sample_date} /> : undefined} className={marks.sample_date ? MARK_CLS : undefined} />
                   <Input label="Laboratory (optional)" value={f.lab_name} onChange={(e) => setBox("lab_name", e.target.value)} hint={marks.lab_name ? <MarkNote m={marks.lab_name} /> : undefined} className={marks.lab_name ? MARK_CLS : undefined} />

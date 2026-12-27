@@ -18,6 +18,16 @@ export function fmtINR(n: number): string {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
 }
 
+/** Money in the farm's own currency, written the way the reader's browser writes it (rupees keep the Indian lakh/crore grouping). */
+export function fmtMoney(n: number, currency = "INR"): string {
+  if (currency === "INR") return fmtINR(n);
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(n);
+  } catch {
+    return `${currency} ${n.toLocaleString()}`;
+  }
+}
+
 export const label = (s?: string | null) => (s ? s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) : "—");
 
 /** Downscale and re-encode photos on the device before upload: saves data on slow networks and drops EXIF/GPS. */

@@ -1,0 +1,35 @@
+517 districts, 23 crops; soil for 0
+
+== HELD-OUT STATES
+baseline: national prevalence                              recall@5 0.583
+current: RF classifier, 16 climate features                recall@5 0.745  precision@5 0.593   (per repeat: 0.747 0.748 0.740)
+RF + derived climate                                       recall@5 0.748  precision@5 0.592   (per repeat: 0.748 0.754 0.741)
+RF + all monthly values                                    recall@5 0.763  precision@5 0.605   (per repeat: 0.765 0.769 0.754)
+RF + lat/lon                                               recall@5 0.757  precision@5 0.604   (per repeat: 0.757 0.760 0.754)
+ExtraTrees classifier, base                                recall@5 0.758  precision@5 0.605   (per repeat: 0.761 0.754 0.758)
+RF regressor on sqrt(share), base                          recall@5 0.758  precision@5 0.601   (per repeat: 0.768 0.755 0.751)
+ExtraTrees regressor on sqrt(share), base                  recall@5 0.765  precision@5 0.606   (per repeat: 0.769 0.763 0.764)
+RF regressor + derived                                     recall@5 0.762  precision@5 0.603   (per repeat: 0.771 0.759 0.756)
+nearest districts only (kNN shares)                        recall@5 0.749  precision@5 0.593   (per repeat: 0.748 0.741 0.757)
+RF regressor + derived, blended with neighbours 0.3        recall@5 0.771  precision@5 0.614   (per repeat: 0.779 0.763 0.770)
+RF regressor + derived, blended with neighbours 0.5        recall@5 0.772  precision@5 0.615   (per repeat: 0.777 0.765 0.774)
+RF regressor + derived, blended with neighbours 0.7        recall@5 0.769  precision@5 0.608   (per repeat: 0.769 0.761 0.776)
+RF regressor + derived + neighbour shares as features      recall@5 0.762  precision@5 0.601   (per repeat: 0.753 0.765 0.767)
+RF classifier + derived + neighbour shares as features     recall@5 0.751  precision@5 0.598   (per repeat: 0.744 0.754 0.755)
+
+== HELD-OUT DISTRICTS (neighbours known)
+baseline: national prevalence                              recall@5 0.615
+current: RF classifier, 16 climate features                recall@5 0.861  precision@5 0.697   (per repeat: 0.858 0.865 0.861)
+RF + derived climate                                       recall@5 0.865  precision@5 0.701   (per repeat: 0.862 0.868 0.866)
+RF + all monthly values                                    recall@5 0.867  precision@5 0.701   (per repeat: 0.863 0.870 0.869)
+RF + lat/lon                                               recall@5 0.868  precision@5 0.704   (per repeat: 0.865 0.872 0.868)
+ExtraTrees classifier, base                                recall@5 0.868  precision@5 0.706   (per repeat: 0.860 0.870 0.873)
+RF regressor on sqrt(share), base                          recall@5 0.883  precision@5 0.705   (per repeat: 0.880 0.885 0.884)
+ExtraTrees regressor on sqrt(share), base                  recall@5 0.893  precision@5 0.710   (per repeat: 0.889 0.894 0.896)
+RF regressor + derived                                     recall@5 0.882  precision@5 0.704   (per repeat: 0.876 0.885 0.885)
+nearest districts only (kNN shares)                        recall@5 0.900  precision@5 0.713   (per repeat: 0.904 0.899 0.897)
+RF regressor + derived, blended with neighbours 0.3        recall@5 0.893  precision@5 0.712   (per repeat: 0.892 0.894 0.893)
+RF regressor + derived, blended with neighbours 0.5        recall@5 0.901  precision@5 0.717   (per repeat: 0.905 0.894 0.904)
+RF regressor + derived, blended with neighbours 0.7        recall@5 0.904  precision@5 0.716   (per repeat: 0.907 0.901 0.904)
+RF regressor + derived + neighbour shares as features      recall@5 0.889  precision@5 0.712   (per repeat: 0.888 0.890 0.889)
+RF classifier + derived + neighbour shares as features     recall@5 0.876  precision@5 0.711   (per repeat: 0.876 0.875 0.877)

@@ -2,7 +2,7 @@
 
 * reverse(lat, lon): which country / state / district a coordinate is in (OpenStreetMap Nominatim; BigDataCloud's free client endpoint as a fallback).
 * search(country, state, district): coordinates of a named place (Indian districts use the centroids already in the crop statistics;
-  elsewhere Open-Meteo geocoding, then Nominatim).
+  listed states and districts elsewhere use app/reference/places.py; anything else Open-Meteo geocoding, then Nominatim).
 
 Results are cached by rounded coordinates / place name, and Nominatim calls are spaced at least a second apart as its usage policy asks.
 Only the coordinates or place names typed in the form are sent, with a generic client name.
@@ -14,7 +14,7 @@ import time
 import httpx
 
 from app.ai import regional
-from app.reference import world
+from app.reference import places, world
 
 USER_AGENT = "AgriMindAI/0.1 (crop recommendation)"
 NOMINATIM = "https://nominatim.openstreetmap.org"
@@ -138,6 +138,8 @@ def reverse(lat: float, lon: float) -> dict | None:
            "district": tidy_district(raw["district"]), "place": raw["place"], "matched": False, "district_note": None, "source": raw["source"]}
     if code == "IN":
         out.update(resolve_india(raw["state"], raw["district"], lat, lon))
+    elif country:
+        out.update(places.resolve(code, raw["state"], out["district"], lat, lon))
     return out
 
 
@@ -170,6 +172,10 @@ def search(country: str | None, state: str | None, district: str | None, village
             c = regional.district_centroid(state, district)
             if c:
                 return {"lat": c["lat"], "lon": c["lon"], "source": f"Centroid of {c['district']} district ({c['source']})"}
+        if country and country != "IN" and state and not village:   # no network needed for a listed state or district
+            p = places.position(country, state, district)
+            if p:
+                return p
         name = world.COUNTRY_BY_CODE.get(country or "", {}).get("name")
         for place in ([village] if village else []) + ([district] if district else []):
             hit = _search_open_meteo(place, country, state if (country == "IN" or state) else None)

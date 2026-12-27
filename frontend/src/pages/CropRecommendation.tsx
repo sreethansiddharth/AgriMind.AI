@@ -11,7 +11,7 @@ import { useKept } from "../lib/kept";
 import { fmtDate, fmtINR } from "../lib/util";
 import CropDetail from "../components/CropDetail";
 import { GroundwaterPanel, WaterMethod, WaterNote, WaterSummary } from "../components/Groundwater";
-import { useCountryOptions } from "../lib/world";
+import { useCountryOptions, withCurrent } from "../lib/world";
 import { useDistricts, useLocator, usePlaceFinder, validCoords } from "../lib/geo";
 import { LocationPicker } from "./Farms";
 
@@ -21,6 +21,7 @@ const COMPONENT_LABEL: Record<string, string> = {
   climate_model: "Grown in similar climates and nearby (trained model)",
   dataset_model: "Soil pH & season (dataset model)",
   local_history: "Grown in your district",
+  nearby_history: "Grown near you",
   state_history: "Grown in your state (recent years)",
   country_history: "Grown in your country (FAOSTAT)",
   prevalence: "How widely grown worldwide",
@@ -80,7 +81,7 @@ export default function CropRecommendation() {
   const [loading, setLoading] = useKept("crop.loading", false, { temporary: true });  // still true if you leave while it is working and come back
   const [placeTouched, setPlaceTouched] = useState(false);
   const [coordsNote, setCoordsNote] = useKept<string | null>("crop.coordsNote", null);
-  const districts = useDistricts(opts.isIndia ? state : null);
+  const districts = useDistricts(country, state);
   const changeCountry = (code: string) => { setCountry(code); setSoil(""); setIrrigation(""); if (code !== country) { setState(""); setDistrict(""); } };
   const locator = useLocator((info) => {
     setFarmId(""); setCoordsFrom("user"); setCoordsNote(null);
@@ -182,7 +183,7 @@ export default function CropRecommendation() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Crop Advisor" subtitle="Crops that suit your location, from long-term climate, soil estimates and typical crop needs — anywhere in the world. In India it also uses what grows well in districts like yours." />
+      <PageHeader title="Crop Advisor" subtitle="Crops that suit your location, from long-term climate, soil estimates and typical crop needs — anywhere in the world. It also uses what farmers near you already grow." />
       <Card title="Your location">
         <form onSubmit={submit} className="space-y-4">
           {!!farms.data?.items.length && (
@@ -193,13 +194,13 @@ export default function CropRecommendation() {
           <div className="grid gap-3 sm:grid-cols-2">
             <Select label="Country" value={country} onChange={(e) => { setPlaceTouched(true); changeCountry(e.target.value); }}
               options={opts.countries} placeholder="Not sure" hint={opts.zoneName ? `Choices below are typical for: ${opts.zoneName}.` : undefined} />
-            {opts.isIndia
-              ? <Select label="State" value={state} onChange={(e) => { setPlaceTouched(true); setState(e.target.value); setDistrict(""); }} options={opts.states ?? []} placeholder="Not sure" />
+            {opts.states
+              ? <Select label={opts.isIndia ? "State" : "State / province / region"} value={state} onChange={(e) => { setPlaceTouched(true); setState(e.target.value); setDistrict(""); }} options={withCurrent(opts.states, state)} placeholder="Not sure" />
               : <Input label="State / province / region" value={state} onChange={(e) => { setPlaceTouched(true); setState(e.target.value); }} hint="Used to find your location on the map." />}
-            <Input label={opts.isIndia ? "District" : "District / county"} value={district} list={opts.isIndia ? "advisor-district-options" : undefined}
+            <Input label={opts.isIndia ? "District" : "District / county"} value={district} list="advisor-district-options"
               onChange={(e) => { setPlaceTouched(true); setDistrict(e.target.value); }}
-              hint={opts.isIndia ? "Pick from the list or type it. The advice uses what farmers in your district grow." : "Used to find your location on the map."} />
-            {opts.isIndia && <datalist id="advisor-district-options">{(districts.data?.districts ?? []).map((d) => <option key={d} value={d} />)}</datalist>}
+              hint={opts.isIndia ? "Pick from the list or type it. The advice uses what farmers in your district grow." : "Pick from the list or type it. Used to find your location on the map."} />
+            {<datalist id="advisor-district-options">{(districts.data?.districts ?? []).map((d) => <option key={d} value={d} />)}</datalist>}
             <Select label="Soil type" value={soil} onChange={(e) => setSoil(e.target.value)} options={opts.soils} placeholder="Not sure (we'll estimate it)" />
             <Select label="Irrigation" value={irrigation} onChange={(e) => setIrrigation(e.target.value)} options={opts.irrigation} placeholder="Not sure" />
             <Input label="Your average yearly rainfall in mm (optional)" type="number" min="50" max="12000" value={rain} onChange={(e) => setRain(e.target.value)}
@@ -244,7 +245,7 @@ export default function CropRecommendation() {
               Climate, soil and what farmers grow around here were all fetched for this place.
             </Notice>
           )}
-          {result.region === "world" && <Notice tone="info" title="Outside India: fewer signals">The models trained on Indian district data are not applied here. Results use long-term climate, satellite soil estimates and typical crop needs, so treat them as a first filter and check with your local extension service.</Notice>}
+          {result.region === "world" && <Notice tone="info" title="Outside India: fewer signals">The models trained on Indian district data are not applied here. Results use long-term climate, satellite soil estimates, what is grown near you and typical crop needs, so treat them as a first filter and check with your local extension service.</Notice>}
           {result.region === "india" && !result.models_available && <Notice tone="warn">The trained models are not available right now, so only the agronomic rules were used.</Notice>}
           <div className="grid gap-4 lg:grid-cols-2">
             <Card title="Climate at this location">
@@ -297,6 +298,14 @@ export default function CropRecommendation() {
             <Notice tone="info">We couldn't match that district in the national crop statistics (names change over time). Recommendations still use climate and soil.</Notice>
           )}
 
+          {result.nearby && (
+            <Card title={`What farmers grow within about ${result.nearby.km} km of you`}>
+              <ul className="space-y-1.5 text-sm">{result.nearby.top_crops.map((c: any) => (
+                <li key={c.code} className="flex justify-between gap-3"><span>{c.name}</span><span className="text-gray-600">{(c.area_share * 100).toFixed(c.area_share < 0.1 ? 1 : 0)}% of harvested land</span></li>
+              ))}</ul>
+              <p className="mt-2 text-xs text-gray-500">Estimated from national and regional statistics ({result.nearby.source}, CC BY 4.0, {result.nearby.years}): a guide to your region, not a survey of your village.</p>
+            </Card>
+          )}
           {result.state && (
             <Card title={`What farmers grow across ${result.state.name} (${result.state.years})`}>
               <ul className="space-y-1.5 text-sm">{result.state.top_crops.map((c: any) => (

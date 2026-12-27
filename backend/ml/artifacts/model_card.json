@@ -1,0 +1,270 @@
+{
+  "name": "AgriMind crop recommender",
+  "version": "2026.11.12",
+  "trained_at": "2026-11-12T11:12:15.741195+00:00",
+  "intended_use": "Shortlist crops likely to suit a location's climate in India, as one input alongside agronomic rules, local statistics and expert advice. Not a guarantee of yield or profit.",
+  "coverage": "India (districts present in the 2006-2015 district statistics). Outside India results are extrapolation.",
+  "climate_model": {
+    "evaluation": "5-fold GroupKFold by state (held-out states)",
+    "mean_auc": 0.829,
+    "model": {
+      "top3_recall_at_5": 0.779,
+      "precision_at_5": 0.613
+    },
+    "previous_model": {
+      "top3_recall_at_5": 0.747,
+      "precision_at_5": 0.592
+    },
+    "baseline_national_prevalence": {
+      "top3_recall_at_5": 0.615,
+      "precision_at_5": 0.499
+    },
+    "held_out_districts": {
+      "evaluation": "5-fold over districts, 3 repeats (the district is unseen, its neighbours are known)",
+      "top3_recall_at_5": 0.908,
+      "precision_at_5": 0.723
+    },
+    "per_crop": {
+      "bajra": {
+        "auc": 0.84,
+        "positive_districts": 98
+      },
+      "banana": {
+        "auc": 0.896,
+        "positive_districts": 37
+      },
+      "barley": {
+        "auc": 0.823,
+        "positive_districts": 30
+      },
+      "black_gram": {
+        "auc": 0.716,
+        "positive_districts": 116
+      },
+      "chickpea": {
+        "auc": 0.874,
+        "positive_districts": 152
+      },
+      "coconut": {
+        "auc": 0.987,
+        "positive_districts": 50
+      },
+      "cotton": {
+        "auc": 0.9,
+        "positive_districts": 99
+      },
+      "green_gram": {
+        "auc": 0.706,
+        "positive_districts": 80
+      },
+      "groundnut": {
+        "auc": 0.868,
+        "positive_districts": 92
+      },
+      "horse_gram": {
+        "auc": 0.85,
+        "positive_districts": 25
+      },
+      "jowar": {
+        "auc": 0.83,
+        "positive_districts": 105
+      },
+      "lentil": {
+        "auc": 0.916,
+        "positive_districts": 53
+      },
+      "maize": {
+        "auc": 0.615,
+        "positive_districts": 251
+      },
+      "mustard": {
+        "auc": 0.846,
+        "positive_districts": 146
+      },
+      "pigeonpea": {
+        "auc": 0.878,
+        "positive_districts": 100
+      },
+      "potato": {
+        "auc": 0.65,
+        "positive_districts": 75
+      },
+      "ragi": {
+        "auc": 0.786,
+        "positive_districts": 40
+      },
+      "rice": {
+        "auc": 0.883,
+        "positive_districts": 424
+      },
+      "sesame": {
+        "auc": 0.785,
+        "positive_districts": 56
+      },
+      "soybean": {
+        "auc": 0.868,
+        "positive_districts": 89
+      },
+      "sugarcane": {
+        "auc": 0.739,
+        "positive_districts": 111
+      },
+      "sunflower": {
+        "auc": 0.868,
+        "positive_districts": 25
+      },
+      "wheat": {
+        "auc": 0.953,
+        "positive_districts": 318
+      }
+    },
+    "method": "ExtraTrees regression on sqrt(area share) averaged 50%/50% with the 4 nearest districts' recorded shares; isotonic calibration to P(main crop)",
+    "top_features": [
+      {
+        "feature": "rabi_rh",
+        "importance": 0.137
+      },
+      {
+        "feature": "annual_rh",
+        "importance": 0.108
+      },
+      {
+        "feature": "zaid_rh",
+        "importance": 0.102
+      },
+      {
+        "feature": "rabi_temp_c",
+        "importance": 0.097
+      },
+      {
+        "feature": "coldest_tmin_c",
+        "importance": 0.078
+      },
+      {
+        "feature": "kharif_rh",
+        "importance": 0.06
+      },
+      {
+        "feature": "kharif_temp_c",
+        "importance": 0.057
+      },
+      {
+        "feature": "zaid_rain_mm",
+        "importance": 0.048
+      }
+    ],
+    "training_districts": 517,
+    "target": "crop occupies >= 2% of district cropped area (2006-2015 average)",
+    "features": [
+      "kharif_temp_c",
+      "kharif_rain_mm",
+      "kharif_rh",
+      "rabi_temp_c",
+      "rabi_rain_mm",
+      "rabi_rh",
+      "zaid_temp_c",
+      "zaid_rain_mm",
+      "zaid_rh",
+      "annual_temp_c",
+      "annual_rain_mm",
+      "annual_rh",
+      "hottest_tmax_c",
+      "coldest_tmin_c",
+      "monsoon_rain_share",
+      "elevation_m"
+    ]
+  },
+  "kaggle_model": {
+    "rows": 2200,
+    "classes": 22,
+    "features": [
+      "temperature",
+      "humidity",
+      "ph",
+      "rainfall"
+    ],
+    "cv_accuracy_5fold": 0.96,
+    "cv_accuracy_with_npk_reference": 0.994,
+    "class_balance": {
+      "rice": 100,
+      "maize": 100,
+      "chickpea": 100
+    },
+    "caveat": "Random-split accuracy on a balanced, partly augmented dataset; not an estimate of field accuracy."
+  },
+  "rain_correction": {
+    "districts": 131,
+    "excluded_implausible": [
+      "Jhunjhunu, Rajasthan (2461 vs 487 mm)"
+    ],
+    "excluded_unrepresentative": [
+      "Satara, Maharashtra (gauges differ 6.64x)",
+      "East Khasi Hills, Meghalaya (gauges differ 5.31x)"
+    ],
+    "source": "IMD station monthly rainfall 1969-2020 via India Data Portal (CDSP), averaged per district",
+    "leave_one_out": {
+      "districts_corrected": 106,
+      "median_abs_error_before_pct": 11.4,
+      "median_abs_error_after_pct": 11.3,
+      "share_within_25pct_before": 0.771,
+      "share_within_25pct_after": 0.817,
+      "share_off_by_over_50pct_before": 0.069,
+      "share_off_by_over_50pct_after": 0.046,
+      "corrected_only_median_before_pct": 12.8,
+      "corrected_only_median_after_pct": 12.4
+    },
+    "built_at": "2026-11-12T10:18:07.285947+00:00"
+  },
+  "known_limitations": [
+    "Rainfall is corrected with IMD gauge records only where a district has a representative series or neighbours that agree; elsewhere the ~50 km satellite grid is used and can still be 50% off near hills and coasts.",
+    "State statistics (2015-2019) and district statistics (2006-2015) are crop-area records, so they reflect what farmers chose (markets, irrigation, policy), and horticulture is under-represented.",
+    "District statistics end in 2015 and reflect what farmers grew (markets, irrigation, policy), not only what is agronomically possible.",
+    "Climate is a long-term average at the district centroid; hills, coasts and irrigated pockets can differ.",
+    "Soil is not part of the climate model; soil enters through the rule-based score and the Kaggle model's pH.",
+    "Half of the model's answer comes from what the nearest districts grew, so it repeats local habits (good and bad) and is weaker far from any training district.",
+    "Horticulture and vegetables are under-represented in the district statistics."
+  ],
+  "data_sources": {
+    "crop_recommendation": {
+      "page": "https://www.kaggle.com/datasets/atharvaingle/crop-recommendation-dataset",
+      "file": "Crop_recommendation.csv",
+      "licence": "Apache 2.0 (as listed on Kaggle)",
+      "notes": "2,200 rows, 22 crops x 100 rows. Balanced and partly augmented; N/P/K units and rainfall period undocumented.",
+      "download_url": "https://www.kaggle.com/api/v1/datasets/download/atharvaingle/crop-recommendation-dataset",
+      "sha256": "54a5a6e5408668e668667efc50de2fc867c1b875e0431b4f54dd331b0a109a4e",
+      "retrieved_at": "2026-11-03T16:59:42.869427+00:00"
+    },
+    "crop_production": {
+      "page": "https://www.kaggle.com/datasets/abhinand05/crop-production-in-india",
+      "file": "crop_production.csv",
+      "licence": "Original: Government Open Data License - India (data.gov.in, attribution required). This copy is a mirror via data.world; re-download from data.gov.in before commercial launch.",
+      "notes": "District x season x crop x year area (ha) and production, 1997-2015.",
+      "download_url": "https://www.kaggle.com/api/v1/datasets/download/abhinand05/crop-production-in-india",
+      "sha256": "5b2637058ca4aff2ef7c0e0f2f391bca712300d082693b585f489871fd91d520",
+      "retrieved_at": "2026-11-03T16:59:42.893418+00:00"
+    },
+    "derived": {
+      "districts_with_statistics": 646,
+      "districts_geocoded": 517,
+      "training_rows": 517,
+      "geocoding": "Open-Meteo geocoding API (GeoNames, CC BY 4.0); match required within the same state",
+      "climate": "NASA POWER climatology API (monthly long-term means, community=AG); public domain / free use",
+      "built_at": "2026-11-03T17:08:47.853834+00:00"
+    },
+    "imd_station_rainfall": {
+      "page": "https://ckandev.indiadataportal.com/dataset/climate-data/resource/9f1f8ea2-19e2-4615-a7bd-1ec79f3cd3f9",
+      "licence": "India Data Portal (open data, attribution); original data: India Meteorological Department",
+      "notes": "Monthly station rainfall 1969-2020 mapped to districts. Used to correct the satellite rainfall (see rain_correction)."
+    },
+    "kaggle_crop_yield_state": {
+      "page": "https://www.kaggle.com/datasets/anshumish/crop-yield-data-with-soil-and-weather-dataset",
+      "licence": "As listed on Kaggle",
+      "notes": "State x year x crop area/production 1997-2020; the latest five years give each state's recent crop shares."
+    },
+    "faostat_crops": {
+      "page": "https://www.fao.org/faostat/",
+      "licence": "CC BY 4.0 (FAO)",
+      "notes": "Country crop areas for the worldwide advisor (ml/build_world.py)."
+    }
+  }
+}

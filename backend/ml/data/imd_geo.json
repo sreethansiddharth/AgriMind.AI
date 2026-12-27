@@ -1,0 +1,153 @@
+{
+ "Andaman And Nicobar Islands|South Andaman": null,
+ "Andhra Pradesh|Bapatla": {
+  "lat": 15.90422,
+  "lon": 80.46743,
+  "matched": "B\u0101patla",
+  "admin2": "Bapatla",
+  "feature_code": "PPL"
+ },
+ "Andhra Pradesh|Kakinada": {
+  "lat": 16.96036,
+  "lon": 82.23809,
+  "matched": "K\u0101kin\u0101da",
+  "admin2": "Kakinada",
+  "feature_code": "PPL"
+ },
+ "Andhra Pradesh|Prakasam": null,
+ "Andhra Pradesh|Sri Potti Sriramulu Nellore": null,
+ "Andhra Pradesh|Tirupati": {
+  "lat": 13.63551,
+  "lon": 79.41989,
+  "matched": "Tirupati",
+  "admin2": "Tirupati",
+  "feature_code": "PPL"
+ },
+ "Andhra Pradesh|Visakhapatnam": {
+  "lat": 17.68009,
+  "lon": 83.20161,
+  "matched": "Visakhapatnam",
+  "admin2": "Visakhapatanam",
+  "feature_code": "PPLA2"
+ },
+ "Arunachal Pradesh|East Siang": null,
+ "Arunachal Pradesh|Papum Pare": null,
+ "Assam|Cachar": null,
+ "Assam|Kamrup Metropolitan": null,
+ "Chandigarh|Chandigarh": {
+  "lat": 30.73629,
+  "lon": 76.7884,
+  "matched": "Chandigarh",
+  "admin2": "Chandigarh District",
+  "feature_code": "PPLA"
+ },
+ "Chhattisgarh|Gaurela-Pendra-Marwahi": null,
+ "Delhi|Delhi": null,
+ "Delhi|New Delhi": null,
+ "Goa|North Goa": null,
+ "Goa|South Goa": null,
+ "Gujarat|Ahmedabad": {
+  "lat": 23.02579,
+  "lon": 72.58727,
+  "matched": "Ahmedabad",
+  "admin2": "Ahmad\u0101b\u0101d District",
+  "feature_code": "PPL"
+ },
+ "Gujarat|Banaskantha": null,
+ "Gujarat|Devbhumi Dwaraka": null,
+ "Gujarat|Gir Somnath": null,
+ "Gujarat|Kutch": null,
+ "Jharkhand|East Singhbhum": null,
+ "Karnataka|Dakshina Kannada": null,
+ "Karnataka|Kalaburagi": {
+  "lat": 17.33583,
+  "lon": 76.83757,
+  "matched": "Kalaburagi",
+  "admin2": "Kalaburagi",
+  "feature_code": "PPL"
+ },
+ "Karnataka|Uttara Kannada": null,
+ "Lakshadweep|Lakshadweep": {
+  "lat": 10.92577,
+  "lon": 72.28838,
+  "matched": "Lakshadweep",
+  "admin2": null,
+  "feature_code": "ISLS"
+ },
+ "Madhya Pradesh|Narmadapuram": {
+  "lat": 22.74747,
+  "lon": 77.72736,
+  "matched": "Narmadapuram",
+  "admin2": "Hoshang\u0101b\u0101d District",
+  "feature_code": "PPL"
+ },
+ "Maharashtra|Ahmednagar": null,
+ "Maharashtra|Buldhana": null,
+ "Maharashtra|Mumbai City": null,
+ "Maharashtra|Mumbai Suburban": null,
+ "Meghalaya|Ri-Bhoi": null,
+ "Puducherry|Puducherry": {
+  "lat": 11.93381,
+  "lon": 79.82979,
+  "matched": "Puducherry",
+  "admin2": "Pondicherry",
+  "feature_code": "PPLA"
+ },
+ "Rajasthan|Sri Ganganagar": {
+  "lat": 29.92009,
+  "lon": 73.87496,
+  "matched": "Sri Ganganagar",
+  "admin2": "Ganganagar",
+  "feature_code": "PPLA2"
+ },
+ "Sikkim|Gangtok": {
+  "lat": 27.32574,
+  "lon": 88.61216,
+  "matched": "Gangtok",
+  "admin2": "Gangtok district",
+  "feature_code": "PPLA"
+ },
+ "Tamil Nadu|Chennai": {
+  "lat": 13.08784,
+  "lon": 80.27847,
+  "matched": "Chennai",
+  "admin2": "Chennai district",
+  "feature_code": "PPLA"
+ },
+ "Telangana|Hyderabad": {
+  "lat": 17.38405,
+  "lon": 78.45636,
+  "matched": "Hyderabad",
+  "admin2": "Hyderabad District",
+  "feature_code": "PPLA"
+ },
+ "Telangana|Peddapalli": {
+  "lat": 18.61357,
+  "lon": 79.37442,
+  "matched": "Peddapalli",
+  "admin2": "Peddapalli",
+  "feature_code": "PPLA2"
+ },
+ "Tripura|Unakoti": null,
+ "Tripura|West Tripura": null,
+ "Uttarakhand|Udham Singh Nagar": null,
+ "West Bengal|Birbhum": null,
+ "West Bengal|Cooch Behar": {
+  "lat": 26.32539,
+  "lon": 89.44508,
+  "matched": "Koch Bih\u0101r",
+  "admin2": "Cooch Behar",
+  "feature_code": "PPL"
+ },
+ "West Bengal|Kolkata": {
+  "lat": 22.56263,
+  "lon": 88.36304,
+  "matched": "Kolkata",
+  "admin2": "Kolkata",
+  "feature_code": "PPLA"
+ },
+ "West Bengal|Maldah": null,
+ "West Bengal|North 24 Parganas": null,
+ "West Bengal|Purba Medinipur": null,
+ "West Bengal|South 24 Parganas": null
+}

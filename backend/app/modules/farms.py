@@ -1,4 +1,5 @@
 """Farms, fields (plots), crop cycles, farm members, timeline, tasks and farm finance records."""
+import math
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -359,6 +360,56 @@ def list_fields(farm_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: Db
     return {"items": [field_out(f) for f in fields]}
 
 
+def _ring_ha(ring: list) -> float:
+    """Area of a longitude/latitude ring on the globe, in hectares."""
+    total = 0.0
+    for (x1, y1), (x2, y2) in zip([p[:2] for p in ring], [p[:2] for p in ring[1:] + ring[:1]]):
+        total += math.radians(x2 - x1) * (2 + math.sin(math.radians(y1)) + math.sin(math.radians(y2)))
+    return abs(total) * 6378137.0 ** 2 / 2 / 10_000
+
+
+def plot_feature(name: str, boundary: dict | None, lat: float | None, lon: float | None, props: dict) -> dict | None:
+    if boundary:
+        polygons = [boundary["coordinates"]] if boundary["type"] == "Polygon" else boundary["coordinates"]
+        rings = [[[[round(p[0], 6), round(p[1], 6)] for p in ring] for ring in poly] for poly in polygons]
+        for poly in rings:
+            for ring in poly:
+                if ring[0] != ring[-1]:
+                    ring.append(ring[0])
+        ha = sum(_ring_ha(poly[0]) - sum(_ring_ha(h) for h in poly[1:]) for poly in rings)
+        geometry = {"type": "Polygon", "coordinates": rings[0]} if len(rings) == 1 else {"type": "MultiPolygon", "coordinates": rings}
+        return {"type": "Feature", "geometry": geometry, "properties": {"plot": name, "shape": "outline", "measured_area_ha": round(ha, 4), **props}}
+    if lat is not None and lon is not None:
+        return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(lon, 6), round(lat, 6)]}, "properties": {"plot": name, "shape": "point", **props}}
+    return None
+
+
+@router.get("/farms/{farm_id}/plots.geojson")
+def export_plots(farm_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
+    """The farm's plots and crops as one GeoJSON file (WGS84, 6 decimals), for a buyer, certifier or mapping tool that asks where a crop was grown.
+    It holds only what the farm recorded: it proves nothing about deforestation, ownership or legality."""
+    farm, _ = get_farm_for(db, ctx.user, farm_id, "farm.update")   # exact plot locations: owners and managers only
+    crops: dict = {}
+    for c in db.scalars(select(CropCycle).where(CropCycle.farm_id == farm.id, CropCycle.status != "abandoned")):
+        crops.setdefault(c.field_id, []).append({"crop": c.crop_code, "sown": c.sowing_date.isoformat() if c.sowing_date else None,
+                                                 "harvested": c.harvest_date.isoformat() if c.harvest_date else None, "status": c.status})
+    base = {"farm": farm.name, "country": farm.country, "state": farm.state, "district": farm.district}
+    features, missing = [], []
+    for f in db.scalars(select(Field).where(Field.farm_id == farm.id, Field.deleted_at.is_(None)).order_by(Field.name)):
+        feat = plot_feature(f.name, f.boundary_geojson, f.latitude, f.longitude, {**base, "stated_area": f.area, "stated_area_unit": f.area_unit, "crops": crops.get(f.id, [])})
+        features.append(feat) if feat else missing.append(f.name)
+    if not features:
+        feat = plot_feature(farm.name, farm.boundary_geojson, farm.latitude, farm.longitude,
+                            {**base, "stated_area": farm.total_area, "stated_area_unit": farm.area_unit, "crops": [c for v in crops.values() for c in v]})
+        if not feat:
+            raise bad_request("Pin the farm or draw its boundary first, so there is a location to export", "no_location")
+        features.append(feat)
+    audit(db, "farm.plots_exported", actor=ctx.user, target_type="farm", target_id=farm.id)
+    db.commit()
+    return {"type": "FeatureCollection", "generated_at": utcnow().isoformat(), "generated_by": "AgriMind AI", "plots_without_location": missing,
+            "note": "Recorded by the farmer in AgriMind. Not a certificate and not a check for deforestation, ownership or legality.", "features": features}
+
+
 @router.post("/farms/{farm_id}/fields", status_code=201)
 def create_field(farm_id: uuid.UUID, body: FieldIn, request: Request, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     farm, _ = get_farm_for(db, ctx.user, farm_id, "field.manage")
@@ -639,7 +690,9 @@ class FinanceIn(BaseModel):
 @router.get("/farms/{farm_id}/finance")
 def list_finance(farm_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_db)):
     farm, _ = get_farm_for(db, ctx.user, farm_id, "finance.read")
-    rows = list(db.scalars(select(FinanceRecord).where(FinanceRecord.farm_id == farm.id).order_by(FinanceRecord.record_date.desc())))
+    every = list(db.scalars(select(FinanceRecord).where(FinanceRecord.farm_id == farm.id).order_by(FinanceRecord.record_date.desc())))
+    currency = world.currency_of(farm.country)
+    rows = [r for r in every if r.currency == currency]   # totals never add two currencies together
     income = sum((r.amount for r in rows if r.kind == "income"), Decimal(0))
     expense = sum((r.amount for r in rows if r.kind == "expense"), Decimal(0))
     by_cycle: dict[str, dict] = {}
@@ -650,7 +703,9 @@ def list_finance(farm_id: uuid.UUID, ctx: AuthContext = Depends(get_auth), db: D
     return {
         "items": [{"id": r.id, "kind": r.kind, "category": r.category, "amount": float(r.amount), "currency": r.currency,
                    "record_date": r.record_date.isoformat(), "field_id": r.field_id, "crop_cycle_id": r.crop_cycle_id,
-                   "description": r.description} for r in rows],
+                   "description": r.description} for r in every],
+        "currency": currency,
+        "other_currency_records": len(every) - len(rows),
         "summary": {"income": float(income), "expense": float(expense), "gross_margin": float(income - expense),
                     "basis": "Recorded actuals only (no estimates)."},
         "by_crop_cycle": {k: {"income": float(v["income"]), "expense": float(v["expense"]),
@@ -673,11 +728,11 @@ def add_finance(farm_id: uuid.UUID, body: FinanceIn, ctx: AuthContext = Depends(
         c = db.get(CropCycle, body.crop_cycle_id)
         if not c or c.farm_id != farm.id:
             raise not_found("Crop cycle")
-    r = FinanceRecord(farm_id=farm.id, created_by=ctx.user.id, **body.model_dump())
+    r = FinanceRecord(farm_id=farm.id, created_by=ctx.user.id, currency=world.currency_of(farm.country), **body.model_dump())
     db.add(r)
     db.flush()
     events.publish(db, "finance.recorded", {"farm_id": farm.id, "field_id": body.field_id, "actor_id": ctx.user.id,
-                                            "title": f"{body.kind.title()} recorded: {body.category.replace('_', ' ')} ₹{body.amount:,.2f}",
+                                            "title": f"{body.kind.title()} recorded: {body.category.replace('_', ' ')} {'₹' if r.currency == 'INR' else r.currency + ' '}{body.amount:,.2f}",
                                             "ref_type": "finance", "ref_id": r.id, "sensitive": True})
     out = {"id": r.id}
     idem.remember(db, 201, out)

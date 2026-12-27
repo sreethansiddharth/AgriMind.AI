@@ -13,6 +13,7 @@ from app.modules.billing import entitlements, usage_this_period
 from app.modules.crop_health import case_summary
 from app.modules.environment import alert_out
 from app.modules.farms import cycle_out, task_out
+from app.reference.world import currency_of
 
 router = APIRouter(tags=["dashboard"])
 
@@ -46,12 +47,16 @@ def dashboard(ctx: AuthContext = Depends(get_auth), db: DbSession = Depends(get_
     finance = None
     if finance_ids:
         month_start = date.today().replace(day=1)
-        rows = db.execute(select(FinanceRecord.kind, func.coalesce(func.sum(FinanceRecord.amount), 0))
+        rows = db.execute(select(FinanceRecord.currency, FinanceRecord.kind, func.coalesce(func.sum(FinanceRecord.amount), 0), func.count())
                           .where(FinanceRecord.farm_id.in_(finance_ids), FinanceRecord.record_date >= month_start)
-                          .group_by(FinanceRecord.kind)).all()
-        totals = {k: Decimal(v) for k, v in rows}
-        finance = {"month": month_start.strftime("%Y-%m"), "income": float(totals.get("income", 0)),
-                   "expense": float(totals.get("expense", 0)),
+                          .group_by(FinanceRecord.currency, FinanceRecord.kind)).all()
+        records: dict[str, int] = {}   # farms in two countries: never add two currencies together, show the one with the most records
+        for cur, _, _, n in rows:
+            records[cur] = records.get(cur, 0) + n
+        currency = max(records, key=records.get) if records else currency_of(next((f.country for f in farms), None))
+        totals = {k: Decimal(v) for cur, k, v, _ in rows if cur == currency}
+        finance = {"month": month_start.strftime("%Y-%m"), "currency": currency, "other_currencies": sorted(set(records) - {currency}),
+                   "income": float(totals.get("income", 0)), "expense": float(totals.get("expense", 0)),
                    "net": float(totals.get("income", 0) - totals.get("expense", 0))}
     return {
         **base,

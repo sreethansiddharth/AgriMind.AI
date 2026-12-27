@@ -1,4 +1,4 @@
-"""Trained plant-condition classifier (DINOv2 features + calibrated head, exported to ONNX by ml/plant/export.py).
+"""Trained plant-condition classifier (DINOv2 features + calibrated head, fine-tuned and exported to ONNX by ml/plant/finetune_export.py).
 
 Used by the Plant Doctor alongside the general-purpose AI photo reader. It only speaks about the crop/condition pairs it was
 trained on (see app/ai/models/plant_condition.json for the list, licences and measured accuracy). Everything here fails
@@ -63,8 +63,9 @@ class PlantClassifier:
         self.crops = [c.split("__")[0] for c in self.classes]
         self.threshold: float = self.card["confidence_threshold"]
         self.version = self.card.get("version", "plant-condition-1")
-        self.produce_names: list[str] = self.card.get("produce", {}).get("names", [])
-        self.produce_threshold: float = self.card.get("produce", {}).get("confidence_threshold", 0.81)
+        # Fruit/vegetable recogniser, commented out: 91% on its own test photos, but it confidently named some produce on 24-27% of real leaf photos.
+        # self.produce_names: list[str] = self.card.get("produce", {}).get("names", [])
+        # self.produce_threshold: float = self.card.get("produce", {}).get("confidence_threshold", 0.81)
         self._lock = threading.Lock()
 
     @property
@@ -100,7 +101,7 @@ class PlantClassifier:
 
     def predict(self, images: list[bytes], declared_crop: str | None) -> dict:
         """Returns the best matches overall, and (if the farmer's crop is covered) the best matches within that crop."""
-        probs, produce_probs = self.probabilities(images)
+        probs, _produce_probs = self.probabilities(images)
         order = np.argsort(-probs)
         overall = [{"label": self.classes[i], "p": float(probs[i])} for i in order[:3]]
         crop = self.crop_key(declared_crop)
@@ -109,12 +110,12 @@ class PlantClassifier:
                "healthy_class_available": self.has_healthy_class(crop) if crop else False, "images_used": min(len(images), MAX_IMAGES), "produce": None}
         crop_mass_best = max((sum(float(p) for cr, p in zip(self.crops, probs) if cr == c) for c in set(self.crops)), default=0.0)
         out["leaf_crop_mass"] = crop_mass_best
-        if produce_probs is not None and self.produce_names:
-            top = np.argsort(-produce_probs)[:3]
-            cand = [{"name": self.produce_names[i], "crop": PRODUCE_TO_CROP.get(self.produce_names[i]), "p": float(produce_probs[i])} for i in top]
-            # Informational only: this head was trained on produce photos and also fires on many leaf photos, so nothing is decided from it.
-            out["produce"] = {"top": cand, "confident": cand[0]["p"] >= self.produce_threshold,
-                              "declared_matches": any(c["crop"] and same_crop(c["crop"], declared) for c in cand) if declared else None}
+        # if produce_probs is not None and self.produce_names:
+        #     top = np.argsort(-produce_probs)[:3]
+        #     cand = [{"name": self.produce_names[i], "crop": PRODUCE_TO_CROP.get(self.produce_names[i]), "p": float(produce_probs[i])} for i in top]
+        #     # Informational only: this head was trained on produce photos and also fires on many leaf photos, so nothing is decided from it.
+        #     out["produce"] = {"top": cand, "confident": cand[0]["p"] >= self.produce_threshold,
+        #                       "declared_matches": any(c["crop"] and same_crop(c["crop"], declared) for c in cand) if declared else None}
         if crop:
             idx = [i for i, c in enumerate(self.crops) if c == crop]
             sub = probs[idx] / max(float(probs[idx].sum()), 1e-9)
@@ -122,7 +123,7 @@ class PlantClassifier:
             out["within_crop"] = [{"label": self.classes[idx[j]], "p": float(sub[j])} for j in top]
             out["share_of_probability_on_crop"] = float(probs[idx].sum())
             # "This does not look like <crop>": judged on total probability per crop (more reliable than one class). Measured on held-out
-            # field photos: wrongly flags the right crop 2.4% of the time and catches a wrong crop 78% of the time.
+            # field photos: wrongly flags the right crop 1.5% of the time (version 1 caught a wrong crop 78% of the time; not re-measured since).
             masses: dict[str, float] = {}
             for cr, p in zip(self.crops, probs):
                 masses[cr] = masses.get(cr, 0.0) + float(p)
