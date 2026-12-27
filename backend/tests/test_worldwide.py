@@ -106,5 +106,12 @@ def test_local_crops_know_famous_regions():
 def test_a_crop_grown_nearby_outranks_one_that_is_not():
     near = local_crops.around(42.0, -93.6)
     assert cr.world_score("soybean", 80, None, local=near)[0] > cr.world_score("cotton", 80, None, local=near)[0]
-    # a crop the map does not track keeps its old score instead of counting as "not grown"
-    assert cr.world_score("teff", 80, None, local=near) == cr.world_score("teff", 80, None)
+    # a crop the map does not cover gets no free pass over mapped ones, except where it belongs
+    assert cr.world_score("teff", 80, None, local=near)[0] < cr.world_score("teff", 80, None)[0]
+
+
+def test_a_crop_farmers_already_grow_widely_is_not_talked_down_but_an_impossible_one_stays_out():
+    assert cr.grown_here_floor(45, 1.0) == 85
+    assert cr.grown_here_floor(95, 1.0) == 95
+    assert cr.grown_here_floor(0, 1.0) == 0
+    assert cr.grown_here_floor(30, 1.0, soil_factor=0.4) == 34   # a bad soil test on this farm is not overruled by the neighbours

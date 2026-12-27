@@ -173,11 +173,23 @@ def prevalence(code: str) -> float:
 COUNTRY_WEIGHT = 0.8   # share of the "how widely grown" prior that comes from the user's own country (FAOSTAT) rather than the world average; see ml/crop_tune_country.py
 
 
+MAJOR_LOCAL_SHARE = 0.15   # a crop on this much of the land around the user always stays among the leading picks (no variety limit)
+UNMAPPED_FACTOR = 0.3
+UNMAPPED_HOME = {"teff": ("Ethiopia", "Eritrea")}
+
+
+def grown_here_floor(suit: float, dominance: float, soil_factor: float = 1.0) -> float:
+    """Farmers already growing a crop on much of the land around is better evidence that it suits the climate than our temperature and rain ranges, which are
+    rough and read a coarse grid (rice in Heilongjiang, maize in the Kenyan highlands). Never applied to a crop the rules rule out completely, and a soil
+    problem measured on this very farm (soil_factor) still counts in full."""
+    return max(suit, 85 * dominance * soil_factor) if suit > 0 else suit
+
+
 LOCAL_WEIGHT = 0.7   # share of the prior that comes from what is harvested within about 40 km (app/reference/local_crops.py); 0.5 to 0.85 score alike in ml/crop_benchmark.py
 
 
 def world_score(code: str, suit: float, country: dict | None, strength: float | None = None, country_weight: float | None = None,
-                local: dict | None = None) -> tuple[float, float | None]:
+                local: dict | None = None, soil_factor: float = 1.0) -> tuple[float, float | None]:
     """Score outside India: climate suitability scaled by how widely the crop is grown. With the user's country in FAOSTAT the prevalence is mostly that
     country's own harvested-area share (so soybean outranks sorghum in the US), else the rough world-wide prior. Returns (score, country area share or None)."""
     s = PRIOR_STRENGTH if strength is None else strength
@@ -187,8 +199,13 @@ def world_score(code: str, suit: float, country: dict | None, strength: float | 
         share = country["crops"].get(code, {}).get("area_share", 0.0)
         w = COUNTRY_WEIGHT if country_weight is None else country_weight
         prior = w * _dominance(share) + (1 - w) * prior
-    if local and code in local_crops.tracked():
-        prior = LOCAL_WEIGHT * _dominance(local["crops"].get(code, {}).get("area_share", 0.0)) + (1 - LOCAL_WEIGHT) * prior
+    if local:
+        if code in local_crops.tracked():
+            dom = _dominance(local["crops"].get(code, {}).get("area_share", 0.0))
+            prior = LOCAL_WEIGHT * dom + (1 - LOCAL_WEIGHT) * prior
+            suit = grown_here_floor(suit, dom, soil_factor)
+        elif not country or country.get("name") not in UNMAPPED_HOME.get(code, ()):
+            prior *= UNMAPPED_FACTOR   # we cannot see whether it is grown here; without this it would outrank mapped crops that nobody grows here
     return suit * (1 - s + s * prior), share
 
 
@@ -520,7 +537,7 @@ def recommend(*, lat: float | None = None, lon: float | None = None, soil_type: 
         if not india and code in rules:
             # Outside India there are no trained signals: climate suitability, weighted by how widely the crop is grown worldwide.
             suit = rules[code]["score"]
-            raw, cshare = world_score(code, suit, ctry, local=nearby)
+            raw, cshare = world_score(code, suit, ctry, local=nearby, soil_factor=rules[code].get("soil_factor") or 1.0)
             score = round(raw)
             components = {"rules": suit / 100, "prevalence": prevalence(code)}
             mha = PRIOR_MHA.get(code, 1.0)
@@ -559,7 +576,8 @@ def recommend(*, lat: float | None = None, lon: float | None = None, soil_type: 
         leading, rest = [], []
         for x in results:
             g = "staple" if x["category"] in STAPLE_CATEGORIES else x["category"]
-            if per.get(g, 0) < (TOP_STAPLE_CAP if g == "staple" else TOP_OTHER_CAP):
+            major = nearby and nearby["crops"].get(x["code"], {}).get("area_share", 0) >= MAJOR_LOCAL_SHARE
+            if major or per.get(g, 0) < (TOP_STAPLE_CAP if g == "staple" else TOP_OTHER_CAP):
                 leading.append(x)
                 per[g] = per.get(g, 0) + 1
             else:

@@ -53,7 +53,7 @@ def rank(months, irrigation, india, mode, country=None, at=None):
         for sc, code in ranked:  # same variety cap the app applies
             k = cr.CATEGORY.get(code, "other")
             g = "staple" if k in cr.STAPLE_CATEGORIES else k
-            if per.get(g, 0) < (cr.TOP_STAPLE_CAP if g == "staple" else cr.TOP_OTHER_CAP):
+            if (local and local["crops"].get(code, {}).get("area_share", 0) >= cr.MAJOR_LOCAL_SHARE) or per.get(g, 0) < (cr.TOP_STAPLE_CAP if g == "staple" else cr.TOP_OTHER_CAP):
                 out.append((sc, code)); per[g] = per.get(g, 0) + 1
         return out + [x for x in ranked if x not in out]
     if mode == "after" and india:  # India: rules-only here (the app blends in trained models); prevalence-weighted like the world path
